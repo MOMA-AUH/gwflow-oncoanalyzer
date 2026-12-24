@@ -197,6 +197,23 @@ directory.mkdir(parents=True)
         lock.write_text(f"@EXPLICIT\nhttps://conda.anaconda.org/MOMA-AUH/noarch/{data['filename']}#{data['conda_sha256']}\n")
         return {"name": "conda-linux-64.lock", "digest": "sha256:" + hashlib.sha256(lock.read_bytes()).hexdigest()}
 
+    def test_release_rejects_local_or_unverified_artifacts(self):
+        data = {"tag": "v1.0.0", "source": "a" * 40, "filename": "test.conda", "conda_sha256": "1" * 64}
+        self.write_lock(data)
+        lock = self.work / "environment.lock"
+        good = lock.read_text()
+        with (patch.object(release, "metadata", return_value=data),
+              patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo", SOURCE_CI="11", GITHUB_RUN_ID="22"),
+              patch.object(release, "render_notes", return_value="preview"),
+              patch.object(release, "api") as lookup):
+            for bad in (good.replace("https://conda.anaconda.org", "file:///tmp"),
+                        good.replace("1" * 64, "2" * 64),
+                        good + "https://conda.anaconda.org/conda-forge/noarch/other.conda\n"):
+                lock.write_text(bad)
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    release.publish_notes(self.work)
+            lookup.assert_not_called()
+
     def test_published_notes_lead_with_current_summary_and_preserve_build_identity(self):
         version = release.project_version()
         package = self.work / f"{release.PACKAGE}-{version}-py_0.conda"

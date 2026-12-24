@@ -63,9 +63,11 @@ jobs:
         shell: bash -el {0}
         run: |
           bash scripts/build-dependencies.sh .ci "$RUNNER_TEMP"
-          echo "GWFLOW_LOCAL_CHANNEL=$RUNNER_TEMP/shared" >> "$GITHUB_ENV"
-          echo "REDUX_SIF=$RUNNER_TEMP/redux/runtime.sif" >> "$GITHUB_ENV"
-          echo "COBALT_SIF=$RUNNER_TEMP/cobalt/runtime.sif" >> "$GITHUB_ENV"
+          {
+            echo "GWFLOW_LOCAL_CHANNEL=$RUNNER_TEMP/shared"
+            echo "REDUX_SIF=$RUNNER_TEMP/redux/runtime.sif"
+            echo "COBALT_SIF=$RUNNER_TEMP/cobalt/runtime.sif"
+          } >> "$GITHUB_ENV"
       - name: Build the noarch package from the checked-out files
         if: steps.reuse.outputs.run_id == ''
         shell: bash -el {0}

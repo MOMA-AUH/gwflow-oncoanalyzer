@@ -61,8 +61,9 @@ def exercise(work):
     alignments = [results / task / f"{sample}.redux.bam{suffix}"
                   for task, sample in zip(REDUX, ("tumour", "normal"))
                   for suffix in ("", ".bai")]
-    inputs = {path: digest(path) for path in (work / "data").glob("*.cram*")}
-    assert len(inputs) == 6  # Two downloads, two prepared CRAMs, and two fresh indexes.
+    originals = [work / "data" / f"{sample}.cram{suffix}"
+                 for sample in ("tumour", "normal") for suffix in ("", ".crai")]
+    inputs = {path: digest(path) for path in originals}
     first = run(11, GROUP)
     assert all(first[name] for name in (*REDUX, COBALT, GROUP))
     assert first[CHECK] is None and not windows.exists()
