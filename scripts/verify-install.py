@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import sys
 from importlib.metadata import version
 from importlib.resources import files
@@ -15,6 +16,16 @@ record_path, = Path(sys.prefix, "conda-meta").glob(f"{package}-*.json")
 record = json.loads(record_path.read_text())
 url = urlparse(record["url"])
 digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+for name in ("gwflow-genomics", "gwflow-hmftools-redux", "gwflow-hmftools-cobalt"):
+    path, = Path(sys.prefix, "conda-meta").glob(f"{name}-*.json")
+    dependency = json.loads(path.read_text())
+    if (dependency["version"], dependency["build"]) != ("0.1.0", "py_0"):
+        sys.exit(f"Expected {name}=0.1.0=py_0")
+    if os.environ.get("GWFLOW_LOCAL_CHANNEL"):
+        local = Path(os.environ["GWFLOW_LOCAL_CHANNEL"], "noarch", dependency["fn"])
+        if hashlib.sha256(local.read_bytes()).hexdigest() != dependency["sha256"]:
+            sys.exit(f"Wrong local build of {name}")
+    print(dependency["fn"], dependency["sha256"])
 manifest = Path(files("gwflow_oncoanalyzer") / "image-manifest.json")
 if not (record["name"] == package and record["subdir"] == "noarch"
         and record["fn"] == artifact.name == f"{package}-{record['version']}-{record['build']}.conda"

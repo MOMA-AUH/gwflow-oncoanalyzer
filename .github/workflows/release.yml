@@ -82,7 +82,7 @@ jobs:
           name: release-package
           path: ${{ runner.temp }}/package
       - run: python3 scripts/release.py verify "$RUNNER_TEMP/package"
-      - name: Run installed unit tests and the full synthetic fixture
+      - name: Run installed unit tests and the chromosome 21 demonstration
         shell: bash -el {0}
         run: |
           bash scripts/validate-package.sh "$RUNNER_TEMP"/package/*.conda \
@@ -128,6 +128,8 @@ jobs:
 
   channel-test:
     needs: [upload-conda]
+    outputs:
+      lock-id: ${{ steps.lock.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -159,6 +161,14 @@ jobs:
             ${{ runner.temp }}/channel-test/environment.lock
           if-no-files-found: error
 
+      - name: Save the replayed public lock
+        id: lock
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-lock-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/channel-test/environment.lock
+          if-no-files-found: error
+
   release-notes:
     needs: [authorize, channel-test]
     runs-on: ubuntu-24.04
@@ -174,6 +184,11 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
           name: release-package
+          path: ${{ runner.temp }}/package
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.channel-test.outputs.lock-id }}
+          merge-multiple: true
           path: ${{ runner.temp }}/package
       - name: Publish or verify release notes for this tag
         env:

@@ -1,2 +1,14 @@
-[count]
-minimum_length = 1
+[resources.tumor_redux]
+cores = 2
+memory = "4g"
+walltime = "00:20:00"
+
+[resources.normal_redux]
+cores = 2
+memory = "4g"
+walltime = "00:20:00"
+
+[resources.cobalt]
+cores = 2
+memory = "3g"
+walltime = "00:20:00"
