@@ -1,5 +1,6 @@
 """Offline regression tests for release conflicts and build inputs."""
 
+import hashlib
 import io
 import json
 import os
@@ -191,11 +192,34 @@ directory.mkdir(parents=True)
         with self.assertRaisesRegex(ValueError, "differ"):
             release.metadata(self.work)
 
+    def write_lock(self, data):
+        lock = self.work / "environment.lock"
+        lock.write_text(f"@EXPLICIT\nhttps://conda.anaconda.org/MOMA-AUH/noarch/{data['filename']}#{data['conda_sha256']}\n")
+        return {"name": "conda-linux-64.lock", "digest": "sha256:" + hashlib.sha256(lock.read_bytes()).hexdigest()}
+
+    def test_release_rejects_local_or_unverified_artifacts(self):
+        data = {"tag": "v1.0.0", "source": "a" * 40, "filename": "test.conda", "conda_sha256": "1" * 64}
+        self.write_lock(data)
+        lock = self.work / "environment.lock"
+        good = lock.read_text()
+        with (patch.object(release, "metadata", return_value=data),
+              patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo", SOURCE_CI="11", GITHUB_RUN_ID="22"),
+              patch.object(release, "render_notes", return_value="preview"),
+              patch.object(release, "api") as lookup):
+            for bad in (good.replace("https://conda.anaconda.org", "file:///tmp"),
+                        good.replace("1" * 64, "2" * 64),
+                        good + "https://conda.anaconda.org/conda-forge/noarch/other.conda\n"):
+                lock.write_text(bad)
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    release.publish_notes(self.work)
+            lookup.assert_not_called()
+
     def test_published_notes_lead_with_current_summary_and_preserve_build_identity(self):
         version = release.project_version()
         package = self.work / f"{release.PACKAGE}-{version}-py_0.conda"
         package.write_bytes(b"fixture")
         data = release.metadata(self.work, save=True)
+        asset = self.write_lock(data)
         summary = (ROOT / "docs" / "releases" / f"v{version}.md").read_text().strip()
         with patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo", SOURCE_CI="11", GITHUB_RUN_ID="22"):
             with patch.object(release, "api", return_value=None), patch.object(subprocess, "run") as create:
@@ -213,14 +237,19 @@ directory.mkdir(parents=True)
             prerelease = not version.replace(".", "").isdigit()
             self.assertEqual("--prerelease" in create.call_args.args[0], prerelease)
             existing = dict(tag_name=data["tag"], name=data["tag"], target_commitish=data["source"],
-                            draft=False, prerelease=prerelease, body=notes)
+                            draft=False, prerelease=prerelease, body=notes, assets=[asset])
             with patch.object(release, "api", return_value=existing), patch.object(subprocess, "run") as create:
                 release.publish_notes(self.work)
                 create.assert_not_called()
+                asset["digest"] = "sha256:" + "0" * 64
+                with self.assertRaisesRegex(ValueError, "Conflict"):
+                    release.publish_notes(self.work)
 
     def test_prerelease_does_not_replace_the_latest_final_release(self):
         tag = "v1.2.3rc1.dev2"
-        with (patch.object(release, "metadata", return_value={"tag": tag, "source": "a" * 40}),
+        data = {"tag": tag, "source": "a" * 40, "filename": "test.conda", "conda_sha256": "1" * 64}
+        self.write_lock(data)
+        with (patch.object(release, "metadata", return_value=data),
               patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo", SOURCE_CI="11", GITHUB_RUN_ID="22"),
               patch.object(release, "render_notes", return_value="preview"),
               patch.object(release, "api", return_value=None) as lookup,

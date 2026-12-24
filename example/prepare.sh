@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run once from the example working directory with Samtools 1.25 on PATH.
+set -euo pipefail
+export LC_ALL=C
+mkdir data
+cd data
+base=https://raw.githubusercontent.com/nf-core/test-datasets/1714059f55170f2958e63979145c105ed0457acb/data/genomics/homo_sapiens
+profile=https://www.bcgsc.ca/downloads/morinlab/hmftools-references/cobalt/GC_profile.1000bp.38.cnp
+curl -fsSL --retry 3 "$base/genome/chr21/sequence/genome.fasta" -o chr21.fa
+for sample in test test2; do
+    curl -fsSL --retry 3 "$base/illumina/cram/$sample.paired_end.markduplicates.sorted.cram" -o "$sample.cram"
+done
+curl -fsSL --retry 3 "$profile" | awk '$1=="chr21"' > chr21.cnp
+shasum -a 256 -c - <<'SUMS'
+634829fe7eba3074f481818a448f7e504e19bdcb992d3388aad4de034739e0b2  chr21.fa
+7937aa5ce4af5c9ab129744c0b1d1a7fd3a7cb7580330bd8a926e3eb302753f2  test.cram
+2e0bf2bcef95cbbef52b3817b955a869920c63253d89d28bfdbdf85aa1c62c8e  test2.cram
+08ce46a8812d080994be9b519737640c133a777a1c6de2c83f6b33a56cd733a8  chr21.cnp
+SUMS
+samtools faidx chr21.fa
+samtools dict -o chr21.dict chr21.fa
+prepare_sample() {
+    samtools view -T chr21.fa -O cram,version=3.0,store_nm=1 -o "$2.cram" "$1.cram"
+    samtools index "$2.cram"
+}
+prepare_sample test normal
+prepare_sample test2 tumour

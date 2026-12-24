@@ -20,7 +20,7 @@ class PackageContract(unittest.TestCase):
             "README.md", "LICENSE", "environment.yml", "conda-recipe/meta.yaml",
             "docs/releasing.md", "example/workflow.py", "tests/integration/run_local.py",
             ".github/dependabot.yml",
-            *(f"src/{module}/{part}.py" for part in ("__init__", "inputs", "parameters", "resources")),
+            *(f"src/{module}/{part}.py" for part in ("__init__", "task")),
         ):
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).read_bytes().strip())
@@ -38,7 +38,8 @@ class PackageContract(unittest.TestCase):
         self.assertNotRegex(ci, r"(?m)^\s+(paths|paths-ignore):")
         self.assertIn("environment: anaconda-release", (workflows / "release.yml").read_text())
         for workflow in (ci, (workflows / "release.yml").read_text()):
-            self.assertNotRegex(workflow, r"runtime_image|upload-image|packages: write|\.sif")
+            self.assertNotRegex(workflow, r"runtime_image|upload-image|packages: write|publish-image")
+        self.assertFalse((ROOT / "scripts/runtime_image.py").exists())
         for file in (ROOT / ".github").rglob("*.y*ml"):
             for action in re.findall(r"(?m)^\s*(?:- )?uses: (\S+)", file.read_text()):
                 if not action.startswith("./"):

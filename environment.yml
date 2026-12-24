@@ -7,4 +7,7 @@ channels:
 dependencies:
   - python=3.12
   - gwflow=1.2.0
+  - gwflow-genomics=0.1.0=py_0
+  - gwflow-hmftools-redux=0.1.0=py_0
+  - gwflow-hmftools-cobalt=0.1.0=py_0
   - conda-build

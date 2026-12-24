@@ -26,8 +26,12 @@ conda_build:
   pkg_format: 2
 anaconda_upload: false
 YAML
+channels=(-c MOMA-AUH -c gwforg -c conda-forge)
+if [[ -n "${GWFLOW_LOCAL_CHANNEL:-}" ]]; then
+    channels=(-c "file://$GWFLOW_LOCAL_CHANNEL" "${channels[@]}")
+fi
 CONDARC="$temporary/condarc" conda build --no-anaconda-upload --override-channels \
-  -c MOMA-AUH -c gwforg -c conda-forge --output-folder "$temporary/channel" "$source_tree/conda-recipe"
+  "${channels[@]}" --output-folder "$temporary/channel" "$source_tree/conda-recipe"
 packages=("$temporary"/channel/noarch/*.conda)
 test "${#packages[@]}" -eq 1
 cp "${packages[0]}" "$out/"

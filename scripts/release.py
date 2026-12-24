@@ -248,12 +248,12 @@ def render_notes(data, repo, source_ci, release_run):
 
 ## Install
 
-On x86-64 Linux, create and activate the tested Conda environment.
+On x86-64 Linux, install the tested environment with
+`{PACKAGE}={data['version']}={data['build']}` and `gwflow=={MIN_GWFLOW}`.
 
 ```bash
-conda create -n gwflow-oncoanalyzer-{data['version']} --override-channels \\
-  -c MOMA-AUH -c gwforg -c conda-forge \\
-  python=3.12 'gwflow=={MIN_GWFLOW}' '{ORG}::{PACKAGE}={data['version']}={data['build']}'
+curl -fsSLO {url}/releases/download/{tag}/conda-linux-64.lock
+conda create -n gwflow-oncoanalyzer-{data['version']} --file conda-linux-64.lock
 conda activate gwflow-oncoanalyzer-{data['version']}
 ```
 
@@ -280,15 +280,27 @@ def publish_notes(directory):
     source = data["source"]
     repo = os.environ["GITHUB_REPOSITORY"]
     notes = render_notes(data, repo, os.environ["SOURCE_CI"], os.environ["GITHUB_RUN_ID"])
+    lock = directory / "conda-linux-64.lock"
+    source_lock = directory / "environment.lock"
+    lines = [line for line in source_lock.read_text().splitlines() if line and not line.startswith("#")]
+    if (lines[:1] != ["@EXPLICIT"]
+            or not any(line.endswith(f"/{data['filename']}#{data['conda_sha256']}") for line in lines)
+            or not all(re.fullmatch(r"https://conda\.anaconda\.org/[A-Za-z0-9._+/-]+#[a-f0-9]{64}", line)
+                       for line in lines[1:])):
+        raise ValueError("Expected the replayed public Linux lock with SHA-256 for each package")
+    lock.write_bytes(source_lock.read_bytes())
+    lock_digest = "sha256:" + hashlib.sha256(lock.read_bytes()).hexdigest()
     prerelease = re.fullmatch(FINAL_TAG, tag) is None
     old = api("releases/tags/" + quote(tag, safe=""), missing=True)
     if old is not None:
         if (old["tag_name"] != tag or old["name"] != tag or old["target_commitish"] != source
                 or old["draft"] or old["prerelease"] != prerelease
+                or not any(asset["name"] == lock.name and asset.get("digest") == lock_digest
+                           for asset in old.get("assets", []))
                 or old["body"].replace("\r\n", "\n").rstrip() != notes.rstrip()):
             raise ValueError("Conflict with the existing GitHub release")
         return
-    command = ["gh", "release", "create", tag, "--verify-tag", "--target", source, "--title", tag,
+    command = ["gh", "release", "create", tag, str(lock), "--verify-tag", "--target", source, "--title", tag,
                "--notes-file", "-", "--repo", repo]
     if prerelease:
         command.append("--prerelease")

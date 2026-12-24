@@ -2,6 +2,8 @@
 
 The version in `pyproject.toml` sets the package version and its matching release tag. The release workflow starts when GitHub receives that protected tag.
 
+Before tagging, publish the three exact dependency builds listed in the [README](../README.md) and verify their released image defaults. Leave `GWFLOW_LOCAL_CHANNEL`, `REDUX_SIF`, and `COBALT_SIF` unset for release testing. Oncoanalyzer has no image of its own.
+
 ## Prepare access
 
 Enable Actions for the repository. Keep the default workflow token read-only. Protect the default branch and require the GitHub Actions check named `gwflow-ci`. Apply the update and deletion rules to `v*` tags. Grant tag creation only to authorized maintainers through the organization's release process.
@@ -42,7 +44,7 @@ A failed lookup stops the check. Resolve the error before tagging.
 3. Wait for the default-branch push run of `ci.yml` to complete successfully.
 4. When authorized to publish, tag that commit with `v` followed by the exact package version.
 
-CI builds the noarch package and runs installed unit and integration tests in a fresh Conda environment for gwflow 1.2.0 and the latest stable 1.x. The starter runs directly on the worker with Python.
+CI builds the noarch package and runs installed unit and integration tests in a fresh Conda environment for gwflow 1.2.0 and the latest stable 1.x. CI builds the shared and tool packages from pinned commits in a local channel, uses their two images, and runs the chromosome 21 example through Apptainer.
 
 After a merge, the push run can reuse a successful pull request run. It compares Git tree hashes, which identify the files and paths in each checkout. If the hashes match and the test evidence is available, the push run links to the pull request run in its summary. Otherwise, it runs the full qualification. The release guard still requires a successful `gwflow-ci` check on the default-branch push run for the tagged commit.
 
@@ -52,7 +54,7 @@ The workflow serializes releases and allows the active release to finish. GitHub
 
 The package build copies the working sources and disables Conda's automatic upload. The workflow saves the Conda file, `release.json`, and `SHA256SUMS` before testing. The qualification job installs the saved artifact and runs both test suites.
 
-The upload job compares any existing Anaconda.org distribution with the saved checksum and file contents. A fresh channel environment then installs the exact version and build using a new package cache. The channel test checks the downloaded bytes, installed Conda record, and full fixture. Each test job saves the environment lock, unit log, and fixture evidence with its run attempt. The release notes contain the tested installation command.
+The upload job compares any existing Anaconda.org distribution with the saved checksum and file contents. A fresh channel environment then installs the exact version and build using a new package cache. The channel test checks the downloaded bytes, installed Conda record, and full fixture. Each test job saves the environment lock, unit log, and fixture evidence with its run attempt. Tests run in a new prefix recreated from the explicit SHA-256 lock. The release includes the verified public channel lock as `conda-linux-64.lock`. The local qualification lock references temporary paths and is only useful as build evidence.
 
 ## Resume a run
 

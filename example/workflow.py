@@ -1,17 +1,35 @@
+import os
+import shlex
 import tomllib
 from pathlib import Path
 
-from gwflow import Workflow
-from gwflow_oncoanalyzer import CountParameters, TextInput, count_lines
+from gwflow import Task, Workflow, shell, task_template
+from gwflow_oncoanalyzer import CobaltReference, CramSample, ReduxReference, oncoanalyzer
+
+
+@task_template
+def check_ratios(table):
+    task = Task(inputs=[table])
+    target = task.target("count", inputs=task.inputs, outputs=["windows.txt"])
+    program = Path(__file__).with_name("check_ratios.py").read_text()
+    target << shell(shlex.join(["python", "-Ic", program]) + " {table} > windows.txt", table=table)
+    task.retain("paired_windows", source=target.output("windows.txt"), path="windows.txt")
+    return task
+
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
+images = {tool: os.environ[key] for tool, key in (("redux", "REDUX_SIF"), ("cobalt", "COBALT_SIF"))
+          if key in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
-gwf.task(
-    count_lines(
-        text=TextInput("lines.txt"),
-        parameters=CountParameters(**profile["count"]),
+analysis = gwf.task(
+    oncoanalyzer(
+        tumor=CramSample("tumour", "data/tumour.cram", "data/tumour.cram.crai"),
+        normal=CramSample("normal", "data/normal.cram", "data/normal.cram.crai"),
+        redux_reference=ReduxReference("data/chr21.fa", "data/chr21.fa.fai", "data/chr21.dict", 38),
+        cobalt_reference=CobaltReference("data/chr21.cnp", 38),
+        resources=profile["resources"],
+        images=images,
     ),
-    alias="summary",
-    key="example",
-    result_dir="summary",
+    key="group_A",
 )
+gwf.task(check_ratios(analysis.outputs["read_depth_ratios"]))

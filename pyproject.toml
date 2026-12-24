@@ -5,12 +5,17 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gwflow-oncoanalyzer"
 version = "0.1.0"
-description = "Count lines in a text file with gwflow"
+description = "Analyze paired tumor and normal whole genomes with REDUX and COBALT"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
-dependencies = ["gwflow>=1.2.0,<2"]
+dependencies = [
+    "gwflow>=1.2.0,<2",
+    "gwflow-genomics==0.1.0",
+    "gwflow-hmftools-redux==0.1.0",
+    "gwflow-hmftools-cobalt==0.1.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

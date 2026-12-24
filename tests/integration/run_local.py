@@ -1,6 +1,7 @@
 """Exercise the same workflow a user runs, against a fresh Conda installation."""
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -16,47 +17,101 @@ from gwf.backends.local import get_socket_path
 
 ROOT = Path(__file__).resolve().parents[2]
 GWFLOW = Path(sys.prefix, "bin", "gwflow")
-TASK = "summary__example"
+GROUP = "oncoanalyzer__group_A"
+REDUX = (f"{GROUP}/tumor_redux", f"{GROUP}/normal_redux")
+COBALT = f"{GROUP}/cobalt"
+CHECK = "check_ratios"
 
 
 def gwflow(*args):
-    return subprocess.run([GWFLOW, "-b", "local", *args], text=True, check=True,
-                          stdout=subprocess.PIPE if "--json" in args else None)
+    print("gwflow", *args, flush=True)
+    capture = "--json" in args
+    result = subprocess.run([GWFLOW, "-b", "local", *args], text=True,
+                            stdout=subprocess.PIPE, stderr=None if capture else subprocess.STDOUT)
+    if not capture or result.returncode:
+        print(result.stdout, flush=True)
+    result.check_returncode()
+    return result.stdout
 
 
-def status():
-    row, = json.loads(gwflow("status", TASK, "--json").stdout)["tasks"]
-    return row
+def run(expected, *selectors, force=False):
+    output = gwflow("run", *selectors, "--plain", *(["--force"] if force else []))
+    receipt = f"Submitted {expected} jobs across" if expected else "No new jobs were submitted."
+    assert receipt in output, output
+    gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
+    rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
+    attempts = {row["name"]: row["attempt_id"] for row in rows}
+    assert attempts.keys() == {GROUP, *REDUX, COBALT, CHECK}, attempts
+    return attempts
+
+
+def changed(before, after):
+    return {name for name in after if after[name] != before[name]}
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def exercise(work):
-    def run(expected):
-        gwflow("run", TASK)
-        gwflow("wait", TASK, "--interval", "1", "--timeout", "600")
-        assert (work / "results/summary/count.txt").read_text() == f"{expected}\n"
-        row = status()
-        assert row["next_action"] == "reuse" and row["attempt_id"], row
-        return row["attempt_id"]
+    results = work / "results"
+    ratios = results / COBALT / "tumour.cobalt.ratio.tsv.gz"
+    windows = results / CHECK / "windows.txt"
+    alignments = [results / task / f"{sample}.redux.bam{suffix}"
+                  for task, sample in zip(REDUX, ("tumour", "normal"))
+                  for suffix in ("", ".bai")]
+    originals = [work / "data" / f"{sample}.cram{suffix}"
+                 for sample in ("tumour", "normal") for suffix in ("", ".crai")]
+    inputs = {path: digest(path) for path in originals}
+    first = run(11, GROUP)
+    assert all(first[name] for name in (*REDUX, COBALT, GROUP))
+    assert first[CHECK] is None and not windows.exists()
+    protected = {**inputs, ratios: digest(ratios)}
+    before = {path: digest(path) for path in alignments}
 
-    first = run(2)
-    gwflow("clean", TASK, "--delete")
-    assert status()["next_action"] == "reuse"
-    assert run(2) == first
-    (work / "profile.toml").write_text("[count]\nminimum_length = 2\n")
-    assert status()["next_action"] == "run"
-    second = run(1)
-    assert first != second
-    return {"initial_attempt": first, "changed_attempt": second}
+    gwflow("clean", GROUP)
+    assert all(digest(path) == value for path, value in (protected | before).items())
+    gwflow("clean", GROUP, "--delete")
+
+    def verify_cleanup():
+        assert all(digest(path) == value for path, value in protected.items())
+        assert all(not path.exists() for path in alignments)
+        assert not list((work / "work").rglob("*.redux.bam*"))
+
+    verify_cleanup()
+    checked = run(3)
+    assert changed(first, checked) == {CHECK}
+    paired_windows = int(windows.read_text())
+    assert paired_windows > 0
+    print(f"Paired positive finite windows: {paired_windows}", flush=True)
+    verify_cleanup()
+    assert run(0) == checked
+    verify_cleanup()
+
+    recovered = run(9, COBALT, force=True)
+    assert changed(checked, recovered) == {*REDUX, COBALT}
+    assert all(path.is_file() for path in alignments)
+    repeated = run(3, COBALT, force=True)
+    assert changed(recovered, repeated) == {COBALT}
+    assert all(path.is_file() for path in alignments) and ratios.is_file()
+    assert all(digest(path) == value for path, value in inputs.items())
+    return {"paired_windows": paired_windows, "ratio_sha256": protected[ratios],
+            "initial": first, "after_cleanup": checked,
+            "first_force": recovered, "second_force": repeated}
 
 
 def setup(work):
-    for name in ("workflow.py", "profile.toml", "lines.txt"):
+    for name in ("workflow.py", "profile.toml", "check_ratios.py"):
         shutil.copy(ROOT / "example" / name, work)
+    subprocess.run(["bash", ROOT / "example/prepare.sh"], check=True)
     package = files("gwflow_oncoanalyzer")
     assert Path(package).resolve().is_relative_to(Path(sys.prefix).resolve())
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF")
+                         if name in os.environ},
     }
 
 
@@ -75,10 +130,11 @@ def main():
     if any(work.iterdir()):
         parser.error("--workdir must be empty")
     os.chdir(work)
+    os.environ["GWFLOW_IMAGE_CACHE"] = str(work / "image-cache")
     evidence = setup(work)
     gwflow("config", "set", "backend", "local")
     with (work / "workers.log").open("w") as log:
-        worker = subprocess.Popen([GWFLOW, "-b", "local", "workers", "-n", "2", "--max-memory", "4g"],
+        worker = subprocess.Popen([GWFLOW, "-b", "local", "workers", "-n", "4", "--max-memory", "10g"],
                                   stdout=log, stderr=subprocess.STDOUT)
         try:
             socket = get_socket_path(str(work))
