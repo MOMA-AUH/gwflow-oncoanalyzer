@@ -68,6 +68,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
+          repository: MOMA-AUH/gwflow-hmftools-pave
+          ref: 3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71
+          path: .ci/gwflow-hmftools-pave
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
           repository: MOMA-AUH/gwflow-hmftools-sage
           ref: 120b2fde0a5fb3a046236926a31a217cc718301d
           path: .ci/gwflow-hmftools-sage
@@ -88,6 +95,7 @@ jobs:
             echo "GWFLOW_LOCAL_CHANNEL=$RUNNER_TEMP/shared"
             echo "REDUX_SIF=$RUNNER_TEMP/redux/runtime.sif"
             echo "SAGE_SIF=$RUNNER_TEMP/sage/runtime.sif"
+            echo "PAVE_SIF=$RUNNER_TEMP/pave/runtime.sif"
             echo "PURPLE_SIF=$RUNNER_TEMP/purple/runtime.sif"
             echo "AMBER_SIF=$RUNNER_TEMP/amber/runtime.sif"
             echo "COBALT_SIF=$RUNNER_TEMP/cobalt/runtime.sif"

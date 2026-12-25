@@ -47,3 +47,9 @@ printf 'chr21\t25763000\t46120000\n' > panel.bed
 printf 'chr21\t25000000\t46200000\n' > confidence.bed
 head -n 6 ../chr21.test.vcf > somatic.vcf
 sed '3,6d' ../chr21.test.vcf > germline.vcf
+
+# Synthetic panel of normals for testing only.
+cat > pon.tsv <<'PON'
+Chromosome	Position	Ref	Alt	SampleCount	MaxSampleReadCount	TotalReadCount
+chr21	50100	T	C	11	8	55
+PON
