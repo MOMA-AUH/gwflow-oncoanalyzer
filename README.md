@@ -1,18 +1,19 @@
 # gwflow-oncoanalyzer
 
 Analyze a matched tumor and normal whole-genome pair in an existing gwflow
-Workflow. The composite runs two independent HMFtools REDUX Tasks and one
-paired COBALT Task. Its only public output is the compressed read-depth
-ratio table. The alignment and segmentation files stay internal.
+Workflow. REDUX processes the two CRAMs independently. COBALT measures
+read depth, and optional AMBER measures B-allele frequencies. Both Tasks
+can run concurrently on the same pair of indexed BAMs.
 
 ```text
-tumor CRAM  + CRAI ── tumor_redux  ── BAM + BAI ──┐
-                                                   ├── cobalt ── read_depth_ratios
-normal CRAM + CRAI ── normal_redux ── BAM + BAI ──┘
+tumor CRAM  + CRAI ── tumor_redux  ──┐                 ┌── cobalt ── read_depth_ratios
+                                     ├── paired BAMs ──┤
+normal CRAM + CRAI ── normal_redux ──┘   and indexes   └── amber  ── b_allele_frequencies
 ```
 
-This first implementation covers the read-depth portion of paired DNA
-analysis. Scientific agreement with the upstream pipeline has not been evaluated.
+The composite exposes the compressed tables. Alignments, segmentation
+files, and AMBER QC stay internal. Scientific agreement with the upstream
+pipeline has not been evaluated.
 
 ## Register an analysis group
 
@@ -33,26 +34,34 @@ analysis = gwf.task(
         normal=CramSample("normal", "data/normal.cram", "data/normal.cram.crai"),
         redux_reference=ReduxReference("data/chr21.fa", "data/chr21.fa.fai", "data/chr21.dict", 38),
         cobalt_reference=CobaltReference("data/chr21.cnp", 38),
-        resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget},
-        images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif"},
+        amber_loci="chr21.test.vcf",
+        resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget, "amber": budget},
+        images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif", "amber": "/shared/amber.sif"},
     ),
     key="group_A",
 )
-table = analysis.outputs["read_depth_ratios"]
+ratios = analysis.outputs["read_depth_ratios"]
+frequencies = analysis.outputs["b_allele_frequencies"]
 ```
+
+To enable AMBER, supply `amber_loci` as a GRCh38 candidate sites VCF
+(`.vcf` or `.vcf.gz`) and add an `amber` resource budget. AMBER uses the
+FASTA and FAI from `redux_reference`. For read depth alone, omit
+`amber_loci` and the `amber` entries in both mappings. Only
+`read_depth_ratios` will be available.
 
 Use a unique Workflow key for each pair. The example budgets are for small
 test inputs. Set `cores`, `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
 The tool packages own their images. Their development builds need absolute
-local SIF paths. Omit either or both overrides to use the corresponding
+local SIF paths. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
 ## Run the simulated chromosome 21 pair
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF` and `COBALT_SIF` with absolute paths. Start local workers in
+`REDUX_SIF`, `COBALT_SIF`, and `AMBER_SIF` with absolute paths. Start local workers in
 the example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
 
@@ -61,6 +70,11 @@ The [preparation script](example/prepare.sh) downloads and verifies the
 and the chr21 rows from [MorinLab's profile](https://www.bcgsc.ca/downloads/morinlab/hmftools-references/cobalt/GC_profile.1000bp.38.cnp).
 It uses Samtools 1.25 to store NM tags and build fresh indexes outside
 the Workflow. Run it once in the example directory.
+
+The [eight test sites](example/chr21.test.vcf) were selected from a pileup
+of the simulated normal sample. Six yield paired B-allele frequencies after
+REDUX. Use these sites only with this fixture. For real data, supply a
+build-matched [AMBER loci panel](https://github.com/hartwigmedical/hmftools/blob/amber-v4.3/amber/README.md#mandatory-arguments).
 
 ```bash
 cd example
@@ -79,14 +93,17 @@ gwflow run "$group/cobalt" --force
 gwflow wait "$group/cobalt" --interval 2
 gwflow run "$group/cobalt" --force
 gwflow wait "$group/cobalt" --interval 2
+gwflow run "$group/amber" --force
+gwflow wait "$group/amber" --interval 2
 ```
 
-Cleanup preserves the original inputs and the exposed table. The first
+Cleanup preserves the original inputs and both exposed tables. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
-both alignments. Forcing it again reuses them. Both selections leave the
-parent check alone. Run the full Workflow again to refresh the parent.
+both alignments. Forcing COBALT again or forcing AMBER reuses them.
+Each selection leaves the other branch and the parent check alone.
+Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
 
@@ -95,9 +112,10 @@ following source revisions until the packages are published.
 
 | Dependency | Commit | Tool in the dependency's image |
 | --- | --- | --- |
-| [gwflow-genomics](https://github.com/MOMA-AUH/gwflow-genomics/tree/be9ec31043b41d011f349e49ae1fc261c0c373dc) | `be9ec31043b4` | None |
-| [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/c90fa83d062f8a682e61565ceaf940f22260e57f) | `c90fa83d062f` | `hmftools-redux=2.0.7=hdfd78af_1` |
-| [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/cc0f98801fff7c8e26f90eb0ffe970073b3c71ff) | `cc0f98801fff` | `hmftools-cobalt=3.0=hdfd78af_1` |
+| [gwflow-genomics](https://github.com/MOMA-AUH/gwflow-genomics/tree/93ab96f2ad51f0f3775777e267810c114d98511f) | `93ab96f2ad51` | None |
+| [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/f7af0452b3cdca44a6fa632501486a98c9bb4beb) | `f7af0452b3cd` | `hmftools-redux=2.0.7=hdfd78af_1` |
+| [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
+| [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/6d1808762f6aad0bb4145f5d2b0cf072a7948628) | `6d1808762f6a` | `hmftools-amber=4.3=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
 conda-build, native Apptainer with local build privileges, and Samtools 1.25.
@@ -109,6 +127,7 @@ bash scripts/build-dependencies.sh .. "$scratch"
 export GWFLOW_LOCAL_CHANNEL="$scratch/shared"
 export REDUX_SIF="$scratch/redux/runtime.sif"
 export COBALT_SIF="$scratch/cobalt/runtime.sif"
+export AMBER_SIF="$scratch/amber/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1
 ```

@@ -1,6 +1,8 @@
 """Exercise the same workflow a user runs, against a fresh Conda installation."""
 
 import argparse
+import csv
+import gzip
 import hashlib
 import json
 import os
@@ -20,6 +22,7 @@ GWFLOW = Path(sys.prefix, "bin", "gwflow")
 GROUP = "oncoanalyzer__group_A"
 REDUX = (f"{GROUP}/tumor_redux", f"{GROUP}/normal_redux")
 COBALT = f"{GROUP}/cobalt"
+AMBER = f"{GROUP}/amber"
 CHECK = "check_ratios"
 
 
@@ -41,7 +44,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, COBALT, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, CHECK}, attempts
     return attempts
 
 
@@ -54,21 +57,37 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def check_frequencies(table):
+    with gzip.open(table, "rt") as stream:
+        rows = list(csv.DictReader(stream, delimiter="\t"))
+    assert [int(r["position"]) for r in rows] == [
+        33599202, 36072523, 42085298, 43802295, 45175958, 46117422
+    ], rows
+    for row in rows:
+        assert row["chromosome"] == "chr21"
+        assert int(row["normalDepth"]) > 0 and int(row["tumorDepth"]) > 0
+        assert 0 < float(row["normalBAF"]) < 1 and 0 < float(row["tumorBAF"]) < 1
+    return len(rows)
+
+
 def exercise(work):
     results = work / "results"
     ratios = results / COBALT / "tumour.cobalt.ratio.tsv.gz"
+    frequencies = results / AMBER / "tumour.amber.baf.tsv.gz"
+    internal = [results / AMBER / f"tumour.amber.{suffix}" for suffix in ("qc", "baf.pcf")]
     windows = results / CHECK / "windows.txt"
     alignments = [results / task / f"{sample}.redux.bam{suffix}"
                   for task, sample in zip(REDUX, ("tumour", "normal"))
                   for suffix in ("", ".bai")]
     originals = [work / "data" / f"{sample}.cram{suffix}"
                  for sample in ("tumour", "normal") for suffix in ("", ".crai")]
-    inputs = {path: digest(path) for path in originals}
-    first = run(11, GROUP)
-    assert all(first[name] for name in (*REDUX, COBALT, GROUP))
+    inputs = {path: digest(path) for path in [*originals, work / "chr21.test.vcf"]}
+    first = run(14, GROUP)
+    assert all(first[name] for name in (*REDUX, COBALT, AMBER, GROUP))
     assert first[CHECK] is None and not windows.exists()
-    protected = {**inputs, ratios: digest(ratios)}
-    before = {path: digest(path) for path in alignments}
+    sites = check_frequencies(frequencies)
+    protected = {**inputs, ratios: digest(ratios), frequencies: digest(frequencies)}
+    before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
     assert all(digest(path) == value for path, value in (protected | before).items())
@@ -76,7 +95,7 @@ def exercise(work):
 
     def verify_cleanup():
         assert all(digest(path) == value for path, value in protected.items())
-        assert all(not path.exists() for path in alignments)
+        assert all(not path.exists() for path in before)
         assert not list((work / "work").rglob("*.redux.bam*"))
 
     verify_cleanup()
@@ -94,15 +113,22 @@ def exercise(work):
     assert all(path.is_file() for path in alignments)
     repeated = run(3, COBALT, force=True)
     assert changed(recovered, repeated) == {COBALT}
+    assert digest(frequencies) == protected[frequencies]
+    ratio_digest = digest(ratios)
+    refreshed = run(3, AMBER, force=True)
+    assert changed(repeated, refreshed) == {AMBER}
+    assert check_frequencies(frequencies) == sites
+    assert digest(ratios) == ratio_digest
     assert all(path.is_file() for path in alignments) and ratios.is_file()
     assert all(digest(path) == value for path, value in inputs.items())
     return {"paired_windows": paired_windows, "ratio_sha256": protected[ratios],
+            "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
             "initial": first, "after_cleanup": checked,
             "first_force": recovered, "second_force": repeated}
 
 
 def setup(work):
-    for name in ("workflow.py", "profile.toml", "check_ratios.py"):
+    for name in ("workflow.py", "profile.toml", "check_ratios.py", "chr21.test.vcf"):
         shutil.copy(ROOT / "example" / name, work)
     subprocess.run(["bash", ROOT / "example/prepare.sh"], check=True)
     package = files("gwflow_oncoanalyzer")
@@ -110,7 +136,7 @@ def setup(work):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
-        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF")
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF", "AMBER_SIF")
                          if name in os.environ},
     }
 
