@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import platform
+import runpy
 import shutil
 import subprocess
 import sys
@@ -92,6 +93,11 @@ def check_purple(directory):
 
 
 def exercise(work):
+    analysis = runpy.run_path(str(work / "workflow.py"))["analysis"]
+    assert set(analysis.outputs) == {
+        "read_depth_ratios", "b_allele_frequencies", "purity",
+        "somatic_copy_numbers", "gene_copy_numbers", "purple_qc",
+    }
     results = work / "results"
     ratios = results / COBALT / "tumour.cobalt.ratio.tsv.gz"
     frequencies = results / AMBER / "tumour.amber.baf.tsv.gz"
@@ -151,7 +157,7 @@ def exercise(work):
     refitted = run(3, PURPLE, force=True)
     assert changed(refreshed, refitted) == {PURPLE}
     assert check_purple(results / PURPLE) == segments
-    return {"purple_segments": segments, "purple_force": refitted,
+    return {"outputs": sorted(analysis.outputs), "purple_segments": segments, "purple_force": refitted,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
             "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
             "initial": first, "after_cleanup": checked,

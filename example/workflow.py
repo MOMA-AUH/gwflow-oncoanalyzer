@@ -18,6 +18,7 @@ def check_ratios(table):
 
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
+# All four tools run. These variables only override their released images.
 images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple")
           if (key := f"{tool.upper()}_SIF") in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
@@ -28,9 +29,12 @@ analysis = gwf.task(
         redux_reference=ReduxReference("data/chr21.fa", "data/chr21.fa.fai", "data/chr21.dict", 38),
         cobalt_reference=CobaltReference("data/chr21.cnp", 38),
         amber_loci="chr21.test.vcf",
-        purple_reference=PurpleReference("data/ensembl_gene_data.csv", "data/ensembl_trans_exon_data.csv"),
+        purple_reference=PurpleReference(
+            gene_data="data/ensembl_gene_data.csv",
+            trans_exon_data="data/ensembl_trans_exon_data.csv",
+        ),
         resources=profile["resources"],
-        images=images,
+        images=images or None,
     ),
     key="group_A",
 )
