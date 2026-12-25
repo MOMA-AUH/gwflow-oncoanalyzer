@@ -50,7 +50,7 @@ release builds' digest-pinned defaults.
 
 ## Run the simulated chromosome 21 pair
 
-Use x86-64 Linux, Python 3.12, gwflow 1.2.0 or a later 1.x version,
+Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
 `REDUX_SIF` and `COBALT_SIF` with absolute paths. Start local workers in
 the example directory with `gwflow -b local workers -n 4 --max-memory 10g`
@@ -110,7 +110,7 @@ export GWFLOW_LOCAL_CHANNEL="$scratch/shared"
 export REDUX_SIF="$scratch/redux/runtime.sif"
 export COBALT_SIF="$scratch/cobalt/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
-bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.0
+bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1
 ```
 
 The test reconstructs a fresh environment from the explicit Conda lock,

@@ -20,7 +20,7 @@ requirements:
     - setuptools >=77
   run:
     - python >=3.12,<3.13
-    - gwflow >=1.2.0,<2
+    - gwflow >=1.2.1,<2
     - gwflow-genomics ==0.1.0 py_0
     - gwflow-hmftools-redux ==0.1.0 py_0
     - gwflow-hmftools-cobalt ==0.1.0 py_0
