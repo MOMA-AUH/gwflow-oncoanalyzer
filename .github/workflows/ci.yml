@@ -68,11 +68,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
+          repository: MOMA-AUH/gwflow-hmftools-sage
+          ref: 120b2fde0a5fb3a046236926a31a217cc718301d
+          path: .ci/gwflow-hmftools-sage
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
           repository: MOMA-AUH/gwflow-hmftools-purple
           ref: 704a3cebcf57d3c8ee6491323f58ec67041ffe71
           path: .ci/gwflow-hmftools-purple
           persist-credentials: false
-      - name: Build pinned dependencies and verify all four tool images
+      - name: Build pinned dependencies and verify tool images
         if: steps.reuse.outputs.run_id == ''
         shell: bash -el {0}
         run: |
@@ -80,6 +87,7 @@ jobs:
           {
             echo "GWFLOW_LOCAL_CHANNEL=$RUNNER_TEMP/shared"
             echo "REDUX_SIF=$RUNNER_TEMP/redux/runtime.sif"
+            echo "SAGE_SIF=$RUNNER_TEMP/sage/runtime.sif"
             echo "PURPLE_SIF=$RUNNER_TEMP/purple/runtime.sif"
             echo "AMBER_SIF=$RUNNER_TEMP/amber/runtime.sif"
             echo "COBALT_SIF=$RUNNER_TEMP/cobalt/runtime.sif"

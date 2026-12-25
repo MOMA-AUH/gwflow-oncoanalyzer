@@ -5,6 +5,6 @@ from gwflow_hmftools_cobalt import CobaltReference
 from gwflow_hmftools_purple import PurpleReference
 from gwflow_hmftools_redux import ReduxReference
 
-from .task import oncoanalyzer
+from .task import SagePanel, oncoanalyzer
 
-__all__ = ["CramSample", "ReduxReference", "CobaltReference", "PurpleReference", "oncoanalyzer"]
+__all__ = ["CramSample", "ReduxReference", "CobaltReference", "PurpleReference", "SagePanel", "oncoanalyzer"]

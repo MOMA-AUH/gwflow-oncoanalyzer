@@ -1,31 +1,25 @@
 # gwflow-oncoanalyzer
 
-Analyze a matched tumor and normal whole-genome pair in an existing gwflow
-Workflow. REDUX processes the two CRAMs independently. COBALT measures
-read depth, and AMBER measures B-allele frequencies. Both Tasks
-can run concurrently on the same pair of indexed BAMs. PURPLE
-then fits purity, ploidy, and copy numbers from both profiles.
+Analyze a matched tumor and normal Illumina whole-genome pair with gwflow.
+REDUX processes each CRAM independently. COBALT and AMBER profile the resulting
+indexed BAMs for PURPLE. SAGE calls somatic and germline variants in parallel.
 
 ```text
-tumor CRAM  + CRAI ── tumor_redux  ──┐                 ┌── cobalt ── read_depth_ratios
-                                     ├── paired BAMs ──┤
-normal CRAM + CRAI ── normal_redux ──┘   and indexes   └── amber  ── b_allele_frequencies
-
-COBALT + AMBER ── purple ── purity, somatic_copy_numbers, gene_copy_numbers, purple_qc
+Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER → PURPLE
+                         ├─ SAGE somatic  → VCF + TBI
+                         └─ SAGE germline → VCF + TBI
 ```
 
-The composite always exposes two compressed profiles and four PURPLE
-files. Alignments, profiler segmentation files, and AMBER
-QC stay internal. Scientific agreement with the upstream pipeline has
-not been evaluated.
+## Upgrading to v0.4.0
 
-## Upgrading to v0.3.1
-
-**Breaking change.** Every `oncoanalyzer(...)` call now includes REDUX,
-COBALT, AMBER, and PURPLE. Calls that already supplied all four tools'
-inputs and budgets continue to work. For a partial workflow, add the
-missing reference inputs and job budgets shown below, or use the
-[standalone tool packages](#build-and-test-a-checkout) for individual steps.
+Supply a `SagePanel` with two GRCh38 BED files and separate somatic and
+germline hotspot VCFs. Add budgets for `sage_somatic` and `sage_germline`.
+Both calls run on every pair. Germline calling is restricted to the panel.
+The simulated example uses artificial panels and may yield empty VCFs.
+SAGE skips BQR and microsatellite jitter adjustment because this REDUX
+build omits the corresponding tables. Tumor-in-normal estimation is disabled.
+Inspect each variant's FILTER field. Scientific agreement with the upstream
+pipeline has not been evaluated.
 
 ## Register an analysis group
 
@@ -36,7 +30,7 @@ Alignments and indexes can also be named upstream Task outputs.
 
 ```python
 from gwflow import Workflow
-from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, oncoanalyzer
+from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, SagePanel, oncoanalyzer
 
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 budget = {"cores": 2, "memory": "4g", "walltime": "00:20:00"}
@@ -48,10 +42,14 @@ analysis = gwf.task(
         cobalt_reference=CobaltReference("data/chr21.cnp", 38),
         amber_loci="chr21.test.vcf",
         purple_reference=PurpleReference("data/ensembl_gene_data.csv", "data/ensembl_trans_exon_data.csv"),
+        sage_panel=SagePanel("data/panel.bed", "data/confidence.bed",
+                             "data/somatic.vcf", "data/germline.vcf"),
         resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget,
-                   "amber": budget, "purple": budget},
+                   "amber": budget, "purple": budget,
+                   "sage_somatic": budget, "sage_germline": budget},
         images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
-                "amber": "/shared/amber.sif", "purple": "/shared/purple.sif"},
+                "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
+                "sage": "/shared/sage.sif"},
     ),
     key="group_A",
 )
@@ -61,6 +59,8 @@ fit = analysis.outputs["purity"]
 segments = analysis.outputs["somatic_copy_numbers"]
 genes = analysis.outputs["gene_copy_numbers"]
 qc = analysis.outputs["purple_qc"]
+somatic = analysis.outputs["sage_somatic_vcf"], analysis.outputs["sage_somatic_tbi"]
+germline = analysis.outputs["sage_germline_vcf"], analysis.outputs["sage_germline_tbi"]
 ```
 
 Supply `amber_loci` as a GRCh38 candidate sites VCF (`.vcf` or `.vcf.gz`).
@@ -73,14 +73,12 @@ ratios and both sets of segments from COBALT. The purity table includes ploidy. 
 
 This implements the paired copy-number analysis with
 [PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
-It omits variant calling, variant-assisted fitting, driver analysis, and charts.
+PURPLE omits variant-assisted fitting, driver analysis, and charts.
 
-Use a unique Workflow key for each pair. Provide all five job budgets in
-`resources`, one for each REDUX job and one each for COBALT, AMBER, and
-PURPLE. The example budgets are for small test inputs. Set `cores`,
+Use a unique Workflow key for each pair. Provide all seven job budgets in `resources` as shown above. The example budgets are for small test inputs. Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
-The REDUX, COBALT, AMBER, and PURPLE development builds need absolute
+The REDUX, COBALT, AMBER, SAGE, and PURPLE development builds need absolute
 local SIF paths. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
@@ -88,7 +86,7 @@ release builds' digest-pinned defaults.
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, and `PURPLE_SIF` with absolute paths.
+`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, and `PURPLE_SIF` with absolute paths.
 Start local workers in the
 example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
@@ -130,7 +128,7 @@ gwflow wait "$group/purple" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all six exposed files. The first
+Cleanup preserves the original inputs and all ten exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
@@ -150,6 +148,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/f7af0452b3cdca44a6fa632501486a98c9bb4beb) | `f7af0452b3cd` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
+| [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/704a3cebcf57d3c8ee6491323f58ec67041ffe71) | `704a3cebcf57` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
@@ -163,6 +162,7 @@ export GWFLOW_LOCAL_CHANNEL="$scratch/shared"
 export REDUX_SIF="$scratch/redux/runtime.sif"
 export COBALT_SIF="$scratch/cobalt/runtime.sif"
 export AMBER_SIF="$scratch/amber/runtime.sif"
+export SAGE_SIF="$scratch/sage/runtime.sif"
 export PURPLE_SIF="$scratch/purple/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1

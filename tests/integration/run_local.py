@@ -24,6 +24,7 @@ GROUP = "oncoanalyzer__group_A"
 REDUX = (f"{GROUP}/tumor_redux", f"{GROUP}/normal_redux")
 COBALT = f"{GROUP}/cobalt"
 AMBER = f"{GROUP}/amber"
+SAGE = (f"{GROUP}/sage_somatic", f"{GROUP}/sage_germline")
 PURPLE = f"{GROUP}/purple"
 CHECK = "check_ratios"
 
@@ -46,7 +47,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, PURPLE, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, *SAGE, PURPLE, CHECK}, attempts
     return attempts
 
 
@@ -96,6 +97,7 @@ def exercise(work):
     analysis = runpy.run_path(str(work / "workflow.py"))["analysis"]
     assert set(analysis.outputs) == {
         "read_depth_ratios", "b_allele_frequencies", "purity",
+        "sage_somatic_vcf", "sage_somatic_tbi", "sage_germline_vcf", "sage_germline_tbi",
         "somatic_copy_numbers", "gene_copy_numbers", "purple_qc",
     }
     results = work / "results"
@@ -113,12 +115,26 @@ def exercise(work):
                  for sample in ("tumour", "normal") for suffix in ("", ".crai")]
     originals.extend(work / "data" / f"ensembl_{name}_data.csv" for name in ("gene", "trans_exon"))
     inputs = {path: digest(path) for path in [*originals, work / "chr21.test.vcf"]}
-    first = run(17, GROUP)
-    assert all(first[name] for name in (*REDUX, COBALT, AMBER, PURPLE, GROUP))
+    originals.extend(work / "data" / name for name in
+                     ("panel.bed", "confidence.bed", "somatic.vcf", "germline.vcf"))
+    inputs.update({p: digest(p) for p in originals})
+    first = run(23, GROUP)
+    variants = []
+    for job, mode in zip(SAGE, ("somatic", "germline")):
+        vcf = results / job / f"tumour.sage.{mode}.vcf.gz"
+        index = Path(str(vcf) + ".tbi")
+        variants.extend([vcf, index])
+        with gzip.open(vcf, "rt") as stream:
+            header = next(row for row in stream if row.startswith("#CHROM"))
+            samples = ["normal", "tumour"] if mode == "somatic" else ["tumour", "normal"]
+            assert header.strip().split("\t")[-2:] == samples
+        with gzip.open(index, "rb") as stream:
+            assert stream.read(4) == b"TBI\x01"
+    assert all(first[name] for name in (*REDUX, COBALT, AMBER, *SAGE, PURPLE, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
-    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple]}
+    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants]}
     before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
@@ -173,7 +189,7 @@ def setup(work):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
-        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF", "AMBER_SIF", "PURPLE_SIF")
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PURPLE_SIF")
                          if name in os.environ},
     }
 

@@ -12,15 +12,17 @@ import gwflow_hmftools_cobalt
 import gwflow_hmftools_purple
 import gwflow_hmftools_redux
 from gwflow import CompositeTask, Task, Workflow, task_template
-from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, oncoanalyzer
+from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, SagePanel, oncoanalyzer
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
-          "amber": "/shared/amber.sif", "purple": "/shared/purple.sif"}
+          "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
-JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple")
+JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline")
 OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
            "gene_copy_numbers", "purple_qc"}
+CALLS = {f"sage_{mode}_{kind}" for mode in ("somatic", "germline") for kind in ("vcf", "tbi")}
+OUTPUTS.update(CALLS)
 RESOURCES = {name: dict(BUDGET, cores=i) for i, name in enumerate(JOBS, start=1)}
 
 
@@ -32,6 +34,7 @@ def arguments():
         cobalt_reference=CobaltReference("profile.cnp", 38),
         amber_loci=Path("sites.vcf"),
         purple_reference=PurpleReference("cache/genes.csv", "cache/transcripts.csv"),
+        sage_panel=SagePanel("panel.bed", "high.bed", "somatic.vcf", "germline.vcf"),
         resources=RESOURCES,
         images=IMAGES,
     )
@@ -53,7 +56,7 @@ def mapping():
 
 class CompositeTests(unittest.TestCase):
     def test_all_reference_arguments_are_required(self):
-        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference"):
+        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference", "sage_panel"):
             args = arguments()
             del args[name]
             with self.subTest(name=name), self.assertRaisesRegex(TypeError, name):
@@ -107,11 +110,15 @@ class CompositeTests(unittest.TestCase):
         self.assertIsInstance(pair, CompositeTask)
         self.assertCountEqual(pair.inputs, ["T.cram", "T.crai", "N.cram", "N.crai",
                                             "ref.fa", "ref.fai", "ref.dict", "profile.cnp",
-                                            Path("sites.vcf"), "cache/genes.csv", "cache/transcripts.csv"])
+                                            Path("sites.vcf"), "cache/genes.csv", "cache/transcripts.csv",
+                                            "panel.bed", "high.bed", "somatic.vcf", "germline.vcf"])
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            self.assertEqual((source.task_name, source.name), (owners.get(name, "purple"), name))
+            if name in CALLS:
+                self.assertEqual((source.task_name, source.name), tuple(name.rsplit("_", 1)))
+            else:
+                self.assertEqual((source.task_name, source.name), (owners.get(name, "purple"), name))
         with tempfile.TemporaryDirectory() as work:
             workflow = Workflow(working_dir=work)
             for key in ("group_A", "group_B"):
@@ -161,7 +168,7 @@ class CompositeTests(unittest.TestCase):
                 for tool, lookup in lookups.items():
                     expected = (images or {}).get(tool)
                     self.assertEqual([call.args[0] for call in lookup.call_args_list],
-                                     [expected] * (2 if tool == "redux" else 1))
+                                     [expected] * (2 if tool in ("redux", "sage") else 1))
 
     def test_invalid_images(self):
         with self.assertRaisesRegex(TypeError, "images"):
@@ -192,8 +199,8 @@ class CompositeTests(unittest.TestCase):
 
 
 class ParentTests(unittest.TestCase):
-    def test_example_exposes_all_six_outputs(self):
-        images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif"}
+    def test_example_exposes_all_outputs(self):
+        images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif", "SAGE_SIF": "/s.sif"}
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
         self.assertEqual(set(workflow["analysis"].outputs), OUTPUTS)

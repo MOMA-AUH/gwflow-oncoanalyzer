@@ -22,3 +22,13 @@ walltime = "00:20:00"
 cores = 2
 memory = "4g"
 walltime = "00:20:00"
+
+[resources.sage_somatic]
+cores = 2
+memory = "4g"
+walltime = "00:20:00"
+
+[resources.sage_germline]
+cores = 2
+memory = "4g"
+walltime = "00:20:00"
