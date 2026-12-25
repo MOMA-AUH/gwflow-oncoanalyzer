@@ -1,4 +1,4 @@
-"""Consumer of the composite's single public output."""
+"""Consumer of the composite's read-depth ratios."""
 
 import csv
 import gzip

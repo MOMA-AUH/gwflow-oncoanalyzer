@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import gwflow_genomics
+import gwflow_hmftools_amber
 import gwflow_hmftools_cobalt
 import gwflow_hmftools_redux
 from gwflow import CompositeTask, Task, Workflow, task_template
@@ -41,6 +42,44 @@ def mapping():
 
 
 class CompositeTests(unittest.TestCase):
+    def test_amber_requires_both_loci_and_budget(self):
+        resources = dict(RESOURCES, amber=BUDGET)
+        with self.assertRaisesRegex(ValueError, "Missing resources keys: amber"):
+            build(amber_loci="sites.vcf")
+        with self.assertRaisesRegex(ValueError, "Unknown resources key 'amber'"):
+            build(resources=resources)
+        with self.assertRaisesRegex(ValueError, "Unknown images key 'amber'"):
+            build(images=dict(IMAGES, amber="/a.sif"))
+        with self.assertRaisesRegex(ValueError, "amber_loci"):
+            build(amber_loci="", resources=resources, images=dict(IMAGES, amber="/a.sif"))
+        with patch("gwflow_hmftools_amber.task._image", return_value="/a.sif") as image:
+            build(amber_loci=Path("sites.vcf"), resources=resources)
+            image.assert_called_once_with(None)
+
+    def test_amber_shares_redux_alignments_and_reference_with_existing_tasks(self):
+        resources = dict(RESOURCES, amber=dict(BUDGET, cores=4))
+        images = dict(IMAGES, amber="/shared/amber.sif")
+        with patch("gwflow_oncoanalyzer.task.redux", wraps=gwflow_hmftools_redux.redux) as redux, \
+             patch("gwflow_oncoanalyzer.task.cobalt", wraps=gwflow_hmftools_cobalt.cobalt) as cobalt, \
+             patch("gwflow_oncoanalyzer.task.amber", wraps=gwflow_hmftools_amber.amber) as amber:
+            pair = build(amber_loci="sites.vcf.gz", resources=resources, images=images)
+        self.assertEqual(redux.call_count, 2)
+        amber.assert_called_once()
+        args = amber.call_args.kwargs
+        for role in ("tumor", "normal"):
+            self.assertIs(args[role], cobalt.call_args.kwargs[role])
+        self.assertEqual(args["reference"], gwflow_hmftools_amber.AmberReference(
+            "ref.fa", "ref.fai", "sites.vcf.gz", 38))
+        self.assertEqual(args["resources"], resources["amber"])
+        self.assertEqual(args["image"], images["amber"])
+        self.assertCountEqual(pair.inputs, [*build().inputs, "sites.vcf.gz"])
+        self.assertEqual(set(pair.retained), {"read_depth_ratios", "b_allele_frequencies"})
+        source = pair.retained["b_allele_frequencies"]
+        self.assertEqual((source.task_name, source.name), ("amber", "b_allele_frequencies"))
+        with tempfile.TemporaryDirectory() as work:
+            handle = Workflow(working_dir=work).task(pair, key="both")
+            self.assertEqual(set(handle.outputs), set(pair.retained))
+
     def test_public_interface_and_repeated_registration(self):
         self.assertIs(CramSample, gwflow_genomics.CramSample)
         self.assertIs(ReduxReference, gwflow_hmftools_redux.ReduxReference)

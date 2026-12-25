@@ -18,7 +18,7 @@ def check_ratios(table):
 
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
-images = {tool: os.environ[key] for tool, key in (("redux", "REDUX_SIF"), ("cobalt", "COBALT_SIF"))
+images = {tool: os.environ[key] for tool, key in (("redux", "REDUX_SIF"), ("cobalt", "COBALT_SIF"), ("amber", "AMBER_SIF"))
           if key in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 analysis = gwf.task(
@@ -27,6 +27,7 @@ analysis = gwf.task(
         normal=CramSample("normal", "data/normal.cram", "data/normal.cram.crai"),
         redux_reference=ReduxReference("data/chr21.fa", "data/chr21.fa.fai", "data/chr21.dict", 38),
         cobalt_reference=CobaltReference("data/chr21.cnp", 38),
+        amber_loci="chr21.test.vcf",
         resources=profile["resources"],
         images=images,
     ),

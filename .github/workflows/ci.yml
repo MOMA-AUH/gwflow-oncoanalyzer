@@ -41,24 +41,31 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-genomics
-          ref: be9ec31043b41d011f349e49ae1fc261c0c373dc
+          ref: 93ab96f2ad51f0f3775777e267810c114d98511f
           path: .ci/gwflow-genomics
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-redux
-          ref: c90fa83d062f8a682e61565ceaf940f22260e57f
+          ref: f7af0452b3cdca44a6fa632501486a98c9bb4beb
           path: .ci/gwflow-hmftools-redux
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-cobalt
-          ref: cc0f98801fff7c8e26f90eb0ffe970073b3c71ff
+          ref: 2b04f4eadc4428485e4710abb975f4a8adc4645a
           path: .ci/gwflow-hmftools-cobalt
           persist-credentials: false
-      - name: Build pinned dependencies and verify both tool images
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
+          repository: MOMA-AUH/gwflow-hmftools-amber
+          ref: 6d1808762f6aad0bb4145f5d2b0cf072a7948628
+          path: .ci/gwflow-hmftools-amber
+          persist-credentials: false
+      - name: Build pinned dependencies and verify all three tool images
         if: steps.reuse.outputs.run_id == ''
         shell: bash -el {0}
         run: |
@@ -66,6 +73,7 @@ jobs:
           {
             echo "GWFLOW_LOCAL_CHANNEL=$RUNNER_TEMP/shared"
             echo "REDUX_SIF=$RUNNER_TEMP/redux/runtime.sif"
+            echo "AMBER_SIF=$RUNNER_TEMP/amber/runtime.sif"
             echo "COBALT_SIF=$RUNNER_TEMP/cobalt/runtime.sif"
           } >> "$GITHUB_ENV"
       - name: Build the noarch package from the checked-out files
