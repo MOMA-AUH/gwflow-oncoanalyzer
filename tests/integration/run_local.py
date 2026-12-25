@@ -23,6 +23,7 @@ GROUP = "oncoanalyzer__group_A"
 REDUX = (f"{GROUP}/tumor_redux", f"{GROUP}/normal_redux")
 COBALT = f"{GROUP}/cobalt"
 AMBER = f"{GROUP}/amber"
+PURPLE = f"{GROUP}/purple"
 CHECK = "check_ratios"
 
 
@@ -44,7 +45,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, PURPLE, CHECK}, attempts
     return attempts
 
 
@@ -70,23 +71,48 @@ def check_frequencies(table):
     return len(rows)
 
 
+def check_purple(directory):
+    def rows(suffix):
+        with (directory / f"tumour.purple.{suffix}").open() as stream:
+            return list(csv.DictReader(stream, delimiter="\t"))
+
+    fit, = rows("purity.tsv")
+    assert fit["runMode"] == "TUMOR_GERMLINE"
+    assert 0 < float(fit["purity"]) <= 1 and 0 < float(fit["ploidy"]) <= 8
+    segments = rows("cnv.somatic.tsv")
+    assert segments and all(row["chromosome"] == "chr21" for row in segments)
+    assert any(int(row["bafCount"]) and int(row["depthWindowCount"]) for row in segments)
+    gene, = rows("cnv.gene.tsv")
+    assert (gene["gene"], gene["chromosome"]) == ("TEST21", "chr21")
+    assert 0 <= float(gene["minCopyNumber"]) <= float(gene["maxCopyNumber"])
+    with (directory / "tumour.purple.qc").open() as stream:
+        qc = dict(csv.reader(stream, delimiter="\t"))
+    assert qc["QCStatus"] == "PASS" and int(qc["CopyNumberSegments"]) == len(segments)
+    return len(segments)
+
+
 def exercise(work):
     results = work / "results"
     ratios = results / COBALT / "tumour.cobalt.ratio.tsv.gz"
     frequencies = results / AMBER / "tumour.amber.baf.tsv.gz"
     internal = [results / AMBER / f"tumour.amber.{suffix}" for suffix in ("qc", "baf.pcf")]
+    internal.extend(results / COBALT / f"{sample}.cobalt.ratio.pcf" for sample in ("tumour", "normal"))
+    purple = [results / PURPLE / f"tumour.purple.{suffix}"
+              for suffix in ("purity.tsv", "cnv.somatic.tsv", "cnv.gene.tsv", "qc")]
     windows = results / CHECK / "windows.txt"
     alignments = [results / task / f"{sample}.redux.bam{suffix}"
                   for task, sample in zip(REDUX, ("tumour", "normal"))
                   for suffix in ("", ".bai")]
     originals = [work / "data" / f"{sample}.cram{suffix}"
                  for sample in ("tumour", "normal") for suffix in ("", ".crai")]
+    originals.extend(work / "data" / f"ensembl_{name}_data.csv" for name in ("gene", "trans_exon"))
     inputs = {path: digest(path) for path in [*originals, work / "chr21.test.vcf"]}
-    first = run(14, GROUP)
-    assert all(first[name] for name in (*REDUX, COBALT, AMBER, GROUP))
+    first = run(17, GROUP)
+    assert all(first[name] for name in (*REDUX, COBALT, AMBER, PURPLE, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
-    protected = {**inputs, ratios: digest(ratios), frequencies: digest(frequencies)}
+    segments = check_purple(results / PURPLE)
+    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple]}
     before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
@@ -121,7 +147,12 @@ def exercise(work):
     assert digest(ratios) == ratio_digest
     assert all(path.is_file() for path in alignments) and ratios.is_file()
     assert all(digest(path) == value for path, value in inputs.items())
-    return {"paired_windows": paired_windows, "ratio_sha256": protected[ratios],
+    assert all(digest(path) == protected[path] for path in purple)
+    refitted = run(3, PURPLE, force=True)
+    assert changed(refreshed, refitted) == {PURPLE}
+    assert check_purple(results / PURPLE) == segments
+    return {"purple_segments": segments, "purple_force": refitted,
+            "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
             "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
             "initial": first, "after_cleanup": checked,
             "first_force": recovered, "second_force": repeated}
@@ -136,7 +167,7 @@ def setup(work):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
-        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF", "AMBER_SIF")
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF", "AMBER_SIF", "PURPLE_SIF")
                          if name in os.environ},
     }
 

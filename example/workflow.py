@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 
 from gwflow import Task, Workflow, shell, task_template
-from gwflow_oncoanalyzer import CobaltReference, CramSample, ReduxReference, oncoanalyzer
+from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, oncoanalyzer
 
 
 @task_template
@@ -18,8 +18,8 @@ def check_ratios(table):
 
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
-images = {tool: os.environ[key] for tool, key in (("redux", "REDUX_SIF"), ("cobalt", "COBALT_SIF"), ("amber", "AMBER_SIF"))
-          if key in os.environ}
+images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple")
+          if (key := f"{tool.upper()}_SIF") in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 analysis = gwf.task(
     oncoanalyzer(
@@ -28,6 +28,7 @@ analysis = gwf.task(
         redux_reference=ReduxReference("data/chr21.fa", "data/chr21.fa.fai", "data/chr21.dict", 38),
         cobalt_reference=CobaltReference("data/chr21.cnp", 38),
         amber_loci="chr21.test.vcf",
+        purple_reference=PurpleReference("data/ensembl_gene_data.csv", "data/ensembl_trans_exon_data.csv"),
         resources=profile["resources"],
         images=images,
     ),
