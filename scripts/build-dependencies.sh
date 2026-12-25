@@ -12,7 +12,7 @@ build_dependency() {
 }
 build_dependency gwflow-genomics
 conda index "$GWFLOW_LOCAL_CHANNEL"
-for tool in redux cobalt amber sage pave purple; do
+for tool in redux cobalt amber sage pave esvee purple; do
     package="gwflow-hmftools-$tool"
     GITHUB_SHA=$(git -C "$sources/$package" rev-parse HEAD) \
         python "$sources/$package/scripts/runtime_image.py" ci "$scratch/$tool"

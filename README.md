@@ -2,13 +2,23 @@
 
 Analyze a matched tumor and normal Illumina whole-genome pair with gwflow.
 REDUX processes each CRAM independently. COBALT and AMBER profile the resulting
-indexed BAMs for PURPLE. SAGE calls somatic and germline variants in parallel. PAVE annotates both sets.
+indexed BAMs for PURPLE. SAGE calls somatic and germline variants in parallel. PAVE annotates both sets. ESVEE calls structural variants.
 
 ```text
 Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER → PURPLE
                          ├─ SAGE somatic  → PAVE → VCF + TBI
-                         └─ SAGE germline → PAVE → VCF + TBI
+                         ├─ SAGE germline → PAVE → VCF + TBI
+                         └─ ESVEE → structural VCFs + indexes
 ```
+
+## Upgrading to v0.6.0
+
+Every pair now runs ESVEE 2.0.1 in parallel with SAGE, AMBER, and COBALT,
+exposing indexed somatic, germline, and unfiltered structural variant calls.
+
+**Breaking change.** Add `esvee` to the job budgets. Provide a matching
+BWA-MEM reference index as `bwa_image` to avoid rebuilding it for each pair.
+ESVEE omits cohort panels, hotspot, repeat-mask, decoy, and unmapping resources.
 
 ## Upgrading to v0.5.0
 
@@ -55,13 +65,15 @@ analysis = gwf.task(
         sage_panel=SagePanel("data/panel.bed", "data/confidence.bed",
                              "data/somatic.vcf", "data/germline.vcf"),
         sage_pon="data/pon.tsv",
+        bwa_image=None,  # Build a BWA-MEM index for this small fixture.
         resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget,
                    "amber": budget, "purple": budget,
                    "sage_somatic": budget, "sage_germline": budget,
-                   "pave_somatic": budget, "pave_germline": budget},
+                   "pave_somatic": budget, "pave_germline": budget, "esvee": budget},
         images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
                 "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
-                "sage": "/shared/sage.sif", "pave": "/shared/pave.sif"},
+                "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
+                "esvee": "/shared/esvee.sif"},
     ),
     key="group_A",
 )
@@ -75,7 +87,16 @@ somatic = analysis.outputs["sage_somatic_vcf"], analysis.outputs["sage_somatic_t
 germline = analysis.outputs["sage_germline_vcf"], analysis.outputs["sage_germline_tbi"]
 annotated = analysis.outputs["pave_somatic_vcf"], analysis.outputs["pave_somatic_tbi"]
 inherited = analysis.outputs["pave_germline_vcf"], analysis.outputs["pave_germline_tbi"]
+structural = analysis.outputs["esvee_somatic_vcf"], analysis.outputs["esvee_somatic_tbi"]
 ```
+
+Every pair requires an `esvee` job budget. ESVEE exposes `esvee_somatic_vcf`,
+`esvee_germline_vcf`, and `esvee_unfiltered_vcf` with matching `_tbi` keys.
+Use a standard GRCh38 contig order. For real data supply a prebuilt BWA-MEM
+index as `bwa_image` matching the FASTA. When omitted, ESVEE builds the
+index in its working directory. Budget extra memory, time, and disk for this.
+The simulated chr21 pair has no structural calls. ESVEE omits cohort panels,
+hotspot, repeat-mask, decoy, and unmapping resources.
 
 Supply `amber_loci` as a GRCh38 candidate sites VCF (`.vcf` or `.vcf.gz`).
 AMBER uses the FASTA and FAI from `redux_reference`.
@@ -89,10 +110,10 @@ This implements the paired copy-number analysis with
 [PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
 PURPLE omits variant-assisted fitting, driver analysis, and charts.
 
-Use a unique Workflow key for each pair. Provide all nine job budgets in `resources` as shown above. The example budgets are for small test inputs. Set `cores`,
+Use a unique Workflow key for each pair. Provide all ten job budgets in `resources` as shown above. The example budgets are for small test inputs. Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
-The REDUX, COBALT, AMBER, SAGE, PAVE, and PURPLE development builds need absolute
+The REDUX, COBALT, AMBER, SAGE, PAVE, ESVEE, and PURPLE development builds need absolute
 local SIF paths. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
@@ -100,7 +121,7 @@ release builds' digest-pinned defaults.
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, and `PURPLE_SIF` with absolute paths.
+`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, and `PURPLE_SIF` with absolute paths.
 Start local workers in the
 example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
@@ -142,7 +163,7 @@ gwflow wait "$group/purple" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all 14 exposed files. The first
+Cleanup preserves the original inputs and all 20 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
@@ -164,6 +185,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
 | [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
+| [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/712158dee4f8640b6b1340d613f8738bcea23de2) | `712158dee4f8` | `hmftools-esvee=2.0.1=hdfd78af_2` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/704a3cebcf57d3c8ee6491323f58ec67041ffe71) | `704a3cebcf57` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
@@ -179,6 +201,7 @@ export COBALT_SIF="$scratch/cobalt/runtime.sif"
 export AMBER_SIF="$scratch/amber/runtime.sif"
 export SAGE_SIF="$scratch/sage/runtime.sif"
 export PAVE_SIF="$scratch/pave/runtime.sif"
+export ESVEE_SIF="$scratch/esvee/runtime.sif"
 export PURPLE_SIF="$scratch/purple/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1

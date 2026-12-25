@@ -6,6 +6,7 @@ from gwflow import CompositeTask, task_template
 from gwflow_genomics import BamSample, CramSample
 from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
+from gwflow_hmftools_esvee import EsveeReference, esvee
 from gwflow_hmftools_pave import PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, purple
 from gwflow_hmftools_redux import ReduxReference, redux
@@ -46,6 +47,7 @@ def oncoanalyzer(
     sage_panel: SagePanel,
     sage_pon: str | Path,
     resources: Mapping[str, Mapping],
+    bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
     """Call paired variants and fit purity, ploidy, and copy numbers from indexed CRAMs."""
@@ -61,12 +63,14 @@ def oncoanalyzer(
         raise TypeError("sage_panel must be a SagePanel")
     if not isinstance(sage_pon, (str, Path)) or not Path(sage_pon).name:
         raise ValueError("sage_pon must be the somatic panel of normals file")
+    if bwa_image is not None and (not isinstance(bwa_image, (str, Path)) or not Path(bwa_image).name):
+        raise ValueError("bwa_image must be a BWA-MEM reference index image path")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
-                "pave_somatic", "pave_germline")
+                "pave_somatic", "pave_germline", "esvee")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
-    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave"), required=False)
+    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee"), required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
             raise ValueError(f"images[{tool!r}] must be an absolute SIF path")
@@ -78,6 +82,7 @@ def oncoanalyzer(
         sage_panel.panel, sage_panel.high_confidence,
         sage_panel.somatic_hotspots, sage_panel.germline_hotspots, sage_pon,
         purple_reference.gene_data, purple_reference.trans_exon_data,
+        *([bwa_image] if bwa_image is not None else []),
     ])
 
     def process(sample, alias):
@@ -133,6 +138,15 @@ def oncoanalyzer(
         ), alias=f"pave_{mode}")
         for name, output in annotation.outputs.items():
             task.retain(f"pave_{mode}_{name}", source=output)
+
+    structural = task.task(esvee(
+        tumor=tumor_bam, normal=normal_bam,
+        reference=EsveeReference(redux_reference.fasta, redux_reference.fai,
+                                 redux_reference.sequence_dict, bwa_image),
+        resources=resources["esvee"], image=images.get("esvee"),
+    ))
+    for name, output in structural.outputs.items():
+        task.retain(f"esvee_{name}", source=output)
 
     fit = task.task(purple(
         tumor=tumor.sample_name,
