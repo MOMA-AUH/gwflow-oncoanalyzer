@@ -25,3 +25,19 @@ prepare_sample() {
 }
 prepare_sample test normal
 prepare_sample test2 tumour
+
+# PURPLE looks up all 24 chromosomes, even for this chr21-only fixture.
+# These invented genes and transcripts are for the simulated example only.
+python3 - <<'PYTHON'
+from pathlib import Path
+genes = ['GeneId,GeneName,Chromosome,Strand,GeneStart,GeneEnd,KaryotypeBand,Synonyms']
+exons = ['GeneId,CanonicalTranscriptId,Strand,TransId,TransName,BioType,TransStart,TransEnd,'
+         'ExonRank,ExonStart,ExonEnd,ExonPhase,ExonEndPhase,CodingStart,CodingEnd']
+for index, chrom in enumerate((*range(1, 23), 'X', 'Y'), 1):
+    gene = f'ENSGTEST{index}'
+    genes.append(f'{gene},TEST{chrom},{chrom},1,33599150,33599349,q22,')
+    exons.append(f'{gene},{index},1,{index},ENSTTEST{index},protein_coding,'
+                 '33599150,33599349,1,33599150,33599349,0,0,33599150,33599347')
+Path('ensembl_gene_data.csv').write_text('\n'.join(genes) + '\n')
+Path('ensembl_trans_exon_data.csv').write_text('\n'.join(exons) + '\n')
+PYTHON

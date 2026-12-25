@@ -3,17 +3,21 @@
 Analyze a matched tumor and normal whole-genome pair in an existing gwflow
 Workflow. REDUX processes the two CRAMs independently. COBALT measures
 read depth, and optional AMBER measures B-allele frequencies. Both Tasks
-can run concurrently on the same pair of indexed BAMs.
+can run concurrently on the same pair of indexed BAMs. Optional PURPLE
+then fits purity, ploidy, and copy numbers from both profiles.
 
 ```text
 tumor CRAM  + CRAI ── tumor_redux  ──┐                 ┌── cobalt ── read_depth_ratios
                                      ├── paired BAMs ──┤
 normal CRAM + CRAI ── normal_redux ──┘   and indexes   └── amber  ── b_allele_frequencies
+
+COBALT + AMBER ── purple ── purity, somatic_copy_numbers, gene_copy_numbers, purple_qc
 ```
 
-The composite exposes the compressed tables. Alignments, segmentation
-files, and AMBER QC stay internal. Scientific agreement with the upstream
-pipeline has not been evaluated.
+The composite exposes the compressed profiles and, with PURPLE enabled,
+four fit and QC files. Alignments, profiler segmentation files, and AMBER
+QC stay internal. Scientific agreement with the upstream pipeline has
+not been evaluated.
 
 ## Register an analysis group
 
@@ -24,7 +28,7 @@ Alignments and indexes can also be named upstream Task outputs.
 
 ```python
 from gwflow import Workflow
-from gwflow_oncoanalyzer import CobaltReference, CramSample, ReduxReference, oncoanalyzer
+from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, oncoanalyzer
 
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 budget = {"cores": 2, "memory": "4g", "walltime": "00:20:00"}
@@ -35,25 +39,44 @@ analysis = gwf.task(
         redux_reference=ReduxReference("data/chr21.fa", "data/chr21.fa.fai", "data/chr21.dict", 38),
         cobalt_reference=CobaltReference("data/chr21.cnp", 38),
         amber_loci="chr21.test.vcf",
-        resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget, "amber": budget},
-        images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif", "amber": "/shared/amber.sif"},
+        purple_reference=PurpleReference("data/ensembl_gene_data.csv", "data/ensembl_trans_exon_data.csv"),
+        resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget,
+                   "amber": budget, "purple": budget},
+        images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
+                "amber": "/shared/amber.sif", "purple": "/shared/purple.sif"},
     ),
     key="group_A",
 )
 ratios = analysis.outputs["read_depth_ratios"]
 frequencies = analysis.outputs["b_allele_frequencies"]
+fit = analysis.outputs["purity"]
+segments = analysis.outputs["somatic_copy_numbers"]
+genes = analysis.outputs["gene_copy_numbers"]
+qc = analysis.outputs["purple_qc"]
 ```
 
 To enable AMBER, supply `amber_loci` as a GRCh38 candidate sites VCF
 (`.vcf` or `.vcf.gz`) and add an `amber` resource budget. AMBER uses the
-FASTA and FAI from `redux_reference`. For read depth alone, omit
-`amber_loci` and the `amber` entries in both mappings. Only
-`read_depth_ratios` will be available.
+FASTA and FAI from `redux_reference`.
+
+To enable PURPLE, also supply `purple_reference` with the gene and
+transcript/exon CSV files from the same GRCh38 HMF Ensembl cache and a
+`purple` budget. PURPLE reuses the indexed reference, dictionary, and GC
+profile. It reads frequencies, segments, and QC from AMBER along with
+ratios and both sets of segments from COBALT. The purity table includes ploidy. Check `purple_qc` before using a fit.
+
+This implements the paired copy-number analysis with
+[PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
+It omits variant calling, variant-assisted fitting, driver analysis, and charts.
+
+For AMBER and COBALT alone, omit `purple_reference` and the `purple` entries
+in both mappings. For read depth alone, also omit `amber_loci` and the
+`amber` entries. Only `read_depth_ratios` will be available.
 
 Use a unique Workflow key for each pair. The example budgets are for small
 test inputs. Set `cores`, `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
-The tool packages own their images. Their development builds need absolute
+The REDUX, COBALT, AMBER, and PURPLE development builds need absolute
 local SIF paths. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
@@ -61,14 +84,17 @@ release builds' digest-pinned defaults.
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `COBALT_SIF`, and `AMBER_SIF` with absolute paths. Start local workers in
-the example directory with `gwflow -b local workers -n 4 --max-memory 10g`
+`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, and `PURPLE_SIF` with absolute paths.
+Start local workers in the
+example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
 
 The [preparation script](example/prepare.sh) downloads and verifies the
 [nf-core simulated CRAMs and reference](https://github.com/nf-core/test-datasets/tree/1714059f55170f2958e63979145c105ed0457acb/data/genomics/homo_sapiens)
 and the chr21 rows from [MorinLab's profile](https://www.bcgsc.ca/downloads/morinlab/hmftools-references/cobalt/GC_profile.1000bp.38.cnp).
-It uses Samtools 1.25 to store NM tags and build fresh indexes outside
+It also writes a synthetic Ensembl cache with one invented gene per
+chromosome because PURPLE looks up all 24 chromosomes. Use those files
+only for the simulated example. The script uses Samtools 1.25 to store NM tags and build fresh indexes outside
 the Workflow. Run it once in the example directory.
 
 The [eight test sites](example/chr21.test.vcf) were selected from a pileup
@@ -95,14 +121,18 @@ gwflow run "$group/cobalt" --force
 gwflow wait "$group/cobalt" --interval 2
 gwflow run "$group/amber" --force
 gwflow wait "$group/amber" --interval 2
+gwflow run "$group/purple" --force
+gwflow wait "$group/purple" --interval 2
+cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and both exposed tables. The first
+Cleanup preserves the original inputs and all six exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
 both alignments. Forcing COBALT again or forcing AMBER reuses them.
-Each selection leaves the other branch and the parent check alone.
+Each profiler selection leaves the other branch and the parent check alone.
+Forcing PURPLE after refreshing both profiles reruns only the fit.
 Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
@@ -116,6 +146,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/f7af0452b3cdca44a6fa632501486a98c9bb4beb) | `f7af0452b3cd` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
+| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/704a3cebcf57d3c8ee6491323f58ec67041ffe71) | `704a3cebcf57` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
 conda-build, native Apptainer with local build privileges, and Samtools 1.25.
@@ -128,6 +159,7 @@ export GWFLOW_LOCAL_CHANNEL="$scratch/shared"
 export REDUX_SIF="$scratch/redux/runtime.sif"
 export COBALT_SIF="$scratch/cobalt/runtime.sif"
 export AMBER_SIF="$scratch/amber/runtime.sif"
+export PURPLE_SIF="$scratch/purple/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1
 ```

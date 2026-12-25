@@ -17,3 +17,8 @@ walltime = "00:20:00"
 cores = 2
 memory = "3g"
 walltime = "00:20:00"
+
+[resources.purple]
+cores = 2
+memory = "4g"
+walltime = "00:20:00"

@@ -10,7 +10,7 @@ import gwflow_hmftools_amber
 import gwflow_hmftools_cobalt
 import gwflow_hmftools_redux
 from gwflow import CompositeTask, Task, Workflow, task_template
-from gwflow_oncoanalyzer import CobaltReference, CramSample, ReduxReference, oncoanalyzer
+from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, oncoanalyzer
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif"}
@@ -42,6 +42,37 @@ def mapping():
 
 
 class CompositeTests(unittest.TestCase):
+    def test_purple_exposes_copy_numbers_and_fit_alongside_both_profiles(self):
+        reference = PurpleReference(Path("cache/genes.csv"), "cache/transcripts.csv")
+        pair = build(amber_loci="sites.vcf", purple_reference=reference,
+                     resources=dict(RESOURCES, amber=BUDGET, purple=BUDGET),
+                     images=dict(IMAGES, amber="/a.sif", purple="/p.sif"))
+        self.assertCountEqual(pair.inputs, [*build().inputs, "sites.vcf", Path("cache/genes.csv"),
+                                            "cache/transcripts.csv"])
+        outputs = {"purity", "somatic_copy_numbers", "gene_copy_numbers", "purple_qc"}
+        for key in outputs:
+            self.assertEqual(pair.retained[key].task_name, "purple")
+        with tempfile.TemporaryDirectory() as work:
+            handle = Workflow(working_dir=work).task(pair, key="both")
+            self.assertEqual(set(handle.outputs), outputs | {"read_depth_ratios", "b_allele_frequencies"})
+
+    def test_purple_requires_amber_reference_files_and_its_own_budget(self):
+        cache = PurpleReference("genes.csv", "exons.csv")
+        with self.assertRaisesRegex(ValueError, "amber_loci"):
+            build(purple_reference=cache, resources=dict(RESOURCES, purple=BUDGET))
+        with self.assertRaisesRegex(TypeError, "PurpleReference"):
+            build(purple_reference="cache", amber_loci="sites.vcf")
+        with self.assertRaisesRegex(ValueError, "gene_data"):
+            PurpleReference("", "exons.csv")
+        with self.assertRaisesRegex(ValueError, "trans_exon_data"):
+            PurpleReference("genes.csv", None)
+        with self.assertRaisesRegex(ValueError, "Missing resources keys: purple"):
+            build(amber_loci="sites.vcf", resources=dict(RESOURCES, amber=BUDGET), purple_reference=cache)
+        with self.assertRaisesRegex(ValueError, "Unknown images key 'purple'"):
+            build(images=dict(IMAGES, purple="/p.sif"))
+        with self.assertRaisesRegex(ValueError, "Unknown resources key 'purple'"):
+            build(resources=dict(RESOURCES, purple=BUDGET))
+
     def test_amber_requires_both_loci_and_budget(self):
         resources = dict(RESOURCES, amber=BUDGET)
         with self.assertRaisesRegex(ValueError, "Missing resources keys: amber"):
@@ -168,6 +199,12 @@ class CompositeTests(unittest.TestCase):
 
 
 class ParentTests(unittest.TestCase):
+    def test_example_enables_paired_purple(self):
+        images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif"}
+        with patch.dict("os.environ", images, clear=True):
+            workflow = runpy.run_path(ROOT / "example/workflow.py")
+        self.assertIn("purity", workflow["analysis"].outputs)
+
     def test_same_window_required(self):
         count = runpy.run_path(ROOT / "example/check_ratios.py")["count_paired"]
         with tempfile.TemporaryDirectory() as work:
