@@ -107,15 +107,15 @@ Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
 
-The Conda recipe pins build `0.1.0=py_0` of each dependency. CI uses the
-following source revisions until the packages are published.
+The Conda recipe pins build `0.1.0=py_0` of each dependency. CI builds the
+following source revisions locally. Release testing uses the published builds.
 
 | Dependency | Commit | Tool in the dependency's image |
 | --- | --- | --- |
 | [gwflow-genomics](https://github.com/MOMA-AUH/gwflow-genomics/tree/93ab96f2ad51f0f3775777e267810c114d98511f) | `93ab96f2ad51` | None |
 | [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/f7af0452b3cdca44a6fa632501486a98c9bb4beb) | `f7af0452b3cd` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
-| [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/6d1808762f6aad0bb4145f5d2b0cf072a7948628) | `6d1808762f6a` | `hmftools-amber=4.3=hdfd78af_1` |
+| [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
 conda-build, native Apptainer with local build privileges, and Samtools 1.25.

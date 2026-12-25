@@ -62,7 +62,7 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-amber
-          ref: 6d1808762f6aad0bb4145f5d2b0cf072a7948628
+          ref: 433113ae26d31dd75172c5b8940ee2e995b069a5
           path: .ci/gwflow-hmftools-amber
           persist-credentials: false
       - name: Build pinned dependencies and verify all three tool images
