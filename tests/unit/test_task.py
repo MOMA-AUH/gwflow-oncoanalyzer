@@ -16,13 +16,17 @@ from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, Re
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
-          "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif", "pave": "/shared/pave.sif"}
+          "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
+          "esvee": "/shared/esvee.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
-JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline")
+JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee")
 OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
            "gene_copy_numbers", "purple_qc"}
 CALLS = {f"{tool}_{mode}_{kind}" for tool in ("sage", "pave") for mode in ("somatic", "germline") for kind in ("vcf", "tbi")}
 OUTPUTS.update(CALLS)
+STRUCTURAL = {f"esvee_{mode}_{kind}" for mode in ("somatic", "germline", "unfiltered")
+              for kind in ("vcf", "tbi")}
+OUTPUTS.update(STRUCTURAL)
 RESOURCES = {name: dict(BUDGET, cores=i) for i, name in enumerate(JOBS, start=1)}
 
 
@@ -116,7 +120,9 @@ class CompositeTests(unittest.TestCase):
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            if name in CALLS:
+            if name in STRUCTURAL:
+                self.assertEqual((source.task_name, source.name), ("esvee", name.removeprefix("esvee_")))
+            elif name in CALLS:
                 self.assertEqual((source.task_name, source.name), tuple(name.rsplit("_", 1)))
             else:
                 self.assertEqual((source.task_name, source.name), (owners.get(name, "purple"), name))
@@ -176,6 +182,12 @@ class CompositeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "sage_pon"):
                 build(sage_pon=value)
 
+    def test_prebuilt_bwa_image_is_an_input(self):
+        pair = build(bwa_image="ref.fa.img")
+        self.assertIn("ref.fa.img", pair.inputs)
+        with self.assertRaisesRegex(ValueError, "bwa_image"):
+            build(bwa_image="")
+
     def test_invalid_images(self):
         with self.assertRaisesRegex(TypeError, "images"):
             build(images=[])
@@ -206,7 +218,8 @@ class CompositeTests(unittest.TestCase):
 
 class ParentTests(unittest.TestCase):
     def test_example_exposes_all_outputs(self):
-        images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif", "SAGE_SIF": "/s.sif", "PAVE_SIF": "/v.sif"}
+        images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif", "SAGE_SIF": "/s.sif", "PAVE_SIF": "/v.sif",
+                  "ESVEE_SIF": "/sv.sif"}
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
         self.assertEqual(set(workflow["analysis"].outputs), OUTPUTS)
