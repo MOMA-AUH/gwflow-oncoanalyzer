@@ -146,7 +146,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/f7af0452b3cdca44a6fa632501486a98c9bb4beb) | `f7af0452b3cd` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
-| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/154e635822568df45090e49f67b55f13437207c7) | `154e63582256` | `hmftools-purple=4.4=hdfd78af_1` |
+| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/704a3cebcf57d3c8ee6491323f58ec67041ffe71) | `704a3cebcf57` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
 conda-build, native Apptainer with local build privileges, and Samtools 1.25.
