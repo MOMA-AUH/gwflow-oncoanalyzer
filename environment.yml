@@ -12,5 +12,6 @@ dependencies:
   - gwflow-hmftools-cobalt=0.1.0=py_0
   - gwflow-hmftools-amber=0.1.0=py_0
   - gwflow-hmftools-sage=0.1.0=py_0
+  - gwflow-hmftools-pave=0.1.0=py_0
   - gwflow-hmftools-purple=0.1.0=py_0
   - conda-build

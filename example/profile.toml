@@ -32,3 +32,13 @@ walltime = "00:20:00"
 cores = 2
 memory = "4g"
 walltime = "00:20:00"
+
+[resources.pave_somatic]
+cores = 2
+memory = "4g"
+walltime = "00:20:00"
+
+[resources.pave_germline]
+cores = 2
+memory = "4g"
+walltime = "00:20:00"

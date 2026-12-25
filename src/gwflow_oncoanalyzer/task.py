@@ -6,6 +6,7 @@ from gwflow import CompositeTask, task_template
 from gwflow_genomics import BamSample, CramSample
 from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
+from gwflow_hmftools_pave import PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, purple
 from gwflow_hmftools_redux import ReduxReference, redux
 from gwflow_hmftools_sage import SageReference, sage
@@ -43,6 +44,7 @@ def oncoanalyzer(
     amber_loci: str | Path,
     purple_reference: PurpleReference,
     sage_panel: SagePanel,
+    sage_pon: str | Path,
     resources: Mapping[str, Mapping],
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
@@ -57,11 +59,14 @@ def oncoanalyzer(
         raise TypeError("purple_reference must be a PurpleReference")
     if not isinstance(sage_panel, SagePanel):
         raise TypeError("sage_panel must be a SagePanel")
-    analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline")
+    if not isinstance(sage_pon, (str, Path)) or not Path(sage_pon).name:
+        raise ValueError("sage_pon must be the somatic panel of normals file")
+    analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
+                "pave_somatic", "pave_germline")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
-    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage"), required=False)
+    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave"), required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
             raise ValueError(f"images[{tool!r}] must be an absolute SIF path")
@@ -71,7 +76,7 @@ def oncoanalyzer(
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
         cobalt_reference.gc_profile, amber_loci,
         sage_panel.panel, sage_panel.high_confidence,
-        sage_panel.somatic_hotspots, sage_panel.germline_hotspots,
+        sage_panel.somatic_hotspots, sage_panel.germline_hotspots, sage_pon,
         purple_reference.gene_data, purple_reference.trans_exon_data,
     ])
 
@@ -104,6 +109,10 @@ def oncoanalyzer(
     ))
     task.retain("b_allele_frequencies", source=frequencies.outputs["b_allele_frequencies"])
 
+    pave_reference = PaveReference(
+        redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
+        purple_reference.gene_data, purple_reference.trans_exon_data,
+    )
     for mode, hotspots in (("somatic", sage_panel.somatic_hotspots),
                            ("germline", sage_panel.germline_hotspots)):
         alias = f"sage_{mode}"
@@ -116,6 +125,14 @@ def oncoanalyzer(
         ), alias=alias)
         for name, output in calls.outputs.items():
             task.retain(f"{alias}_{name}", source=output)
+
+        annotation = task.task(pave(
+            sample=tumor.sample_name, mode=mode, calls=calls.outputs, reference=pave_reference,
+            pon=sage_pon if mode == "somatic" else None,
+            resources=resources[f"pave_{mode}"], image=images.get("pave"),
+        ), alias=f"pave_{mode}")
+        for name, output in annotation.outputs.items():
+            task.retain(f"pave_{mode}_{name}", source=output)
 
     fit = task.task(purple(
         tumor=tumor.sample_name,

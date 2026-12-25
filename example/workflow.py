@@ -19,7 +19,7 @@ def check_ratios(table):
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
 # All tools run. These variables only override their released images.
-images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage")
+images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave")
           if (key := f"{tool.upper()}_SIF") in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 analysis = gwf.task(
@@ -35,6 +35,7 @@ analysis = gwf.task(
         ),
         sage_panel=SagePanel("data/panel.bed", "data/confidence.bed",
                              "data/somatic.vcf", "data/germline.vcf"),
+        sage_pon="data/pon.tsv",
         resources=profile["resources"],
         images=images or None,
     ),
