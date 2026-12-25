@@ -5,9 +5,8 @@ from gwflow import CompositeTask, task_template
 from gwflow_genomics import BamSample, CramSample
 from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
+from gwflow_hmftools_purple import PurpleReference, purple
 from gwflow_hmftools_redux import ReduxReference, redux
-
-from .purple import PurpleReference, purple
 
 
 def _check_keys(name, values, keys, *, required):
@@ -101,7 +100,9 @@ def oncoanalyzer(
                 normal=normal.sample_name,
                 amber=frequencies.outputs,
                 cobalt=depth.outputs,
-                genome=redux_reference,
+                fasta=redux_reference.fasta,
+                fai=redux_reference.fai,
+                sequence_dict=redux_reference.sequence_dict,
                 gc_profile=cobalt_reference.gc_profile,
                 reference=purple_reference,
                 resources=resources["purple"],

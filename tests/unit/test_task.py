@@ -199,8 +199,8 @@ class CompositeTests(unittest.TestCase):
 
 
 class ParentTests(unittest.TestCase):
-    def test_example_enables_paired_purple_with_default_image(self):
-        images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif"}
+    def test_example_enables_paired_purple(self):
+        images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif"}
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
         self.assertIn("purity", workflow["analysis"].outputs)

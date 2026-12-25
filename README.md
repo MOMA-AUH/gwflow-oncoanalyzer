@@ -42,7 +42,8 @@ analysis = gwf.task(
         purple_reference=PurpleReference("data/ensembl_gene_data.csv", "data/ensembl_trans_exon_data.csv"),
         resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget,
                    "amber": budget, "purple": budget},
-        images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif", "amber": "/shared/amber.sif"},
+        images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
+                "amber": "/shared/amber.sif", "purple": "/shared/purple.sif"},
     ),
     key="group_A",
 )
@@ -67,9 +68,6 @@ ratios and both sets of segments from COBALT. The purity table includes ploidy. 
 This implements the paired copy-number analysis with
 [PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
 It omits variant calling, variant-assisted fitting, driver analysis, and charts.
-gwflow pulls the [upstream BioContainers image](https://github.com/nf-core/oncoanalyser/blob/3.0.1/modules/local/purple/main.nf)
-by digest. Set `images["purple"]` to an absolute SIF path to override it.
-The image must provide `purple` on PATH.
 
 For AMBER and COBALT alone, omit `purple_reference` and the `purple` entries
 in both mappings. For read depth alone, also omit `amber_loci` and the
@@ -78,7 +76,7 @@ in both mappings. For read depth alone, also omit `amber_loci` and the
 Use a unique Workflow key for each pair. The example budgets are for small
 test inputs. Set `cores`, `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
-The REDUX, COBALT, and AMBER development builds need absolute
+The REDUX, COBALT, AMBER, and PURPLE development builds need absolute
 local SIF paths. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
@@ -86,8 +84,8 @@ release builds' digest-pinned defaults.
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `COBALT_SIF`, and `AMBER_SIF` with absolute paths.
-Set `PURPLE_SIF` only for a local override. Start local workers in the
+`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, and `PURPLE_SIF` with absolute paths.
+Start local workers in the
 example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
 
@@ -139,8 +137,6 @@ Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
 
-The PURPLE Task uses `hmftools-purple:4.4--hdfd78af_0` pinned by
-[manifest digest](src/gwflow_oncoanalyzer/purple.py).
 The Conda recipe pins build `0.1.0=py_0` of each dependency. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
@@ -150,6 +146,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/f7af0452b3cdca44a6fa632501486a98c9bb4beb) | `f7af0452b3cd` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
+| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/154e635822568df45090e49f67b55f13437207c7) | `154e63582256` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
 conda-build, native Apptainer with local build privileges, and Samtools 1.25.
@@ -162,6 +159,7 @@ export GWFLOW_LOCAL_CHANNEL="$scratch/shared"
 export REDUX_SIF="$scratch/redux/runtime.sif"
 export COBALT_SIF="$scratch/cobalt/runtime.sif"
 export AMBER_SIF="$scratch/amber/runtime.sif"
+export PURPLE_SIF="$scratch/purple/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1
 ```
