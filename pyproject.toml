@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gwflow-oncoanalyzer"
-version = "0.5.0"
+version = "0.6.0"
 description = "Analyze paired tumor and normal whole genomes with REDUX, COBALT, AMBER, SAGE, PAVE, ESVEE, and PURPLE"
 readme = "README.md"
 license = "MIT"

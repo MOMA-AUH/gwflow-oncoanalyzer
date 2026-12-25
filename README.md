@@ -11,6 +11,15 @@ Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER → PURPLE
                          └─ ESVEE → structural VCFs + indexes
 ```
 
+## Upgrading to v0.6.0
+
+Every pair now runs ESVEE 2.0.1 in parallel with SAGE, AMBER, and COBALT,
+exposing indexed somatic, germline, and unfiltered structural variant calls.
+
+**Breaking change.** Add `esvee` to the job budgets. Provide a matching
+BWA-MEM reference index as `bwa_image` to avoid rebuilding it for each pair.
+ESVEE omits cohort panels, hotspot, repeat-mask, decoy, and unmapping resources.
+
 ## Upgrading to v0.5.0
 
 Both SAGE call sets now run through PAVE 1.9.1. Each retains its original
