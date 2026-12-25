@@ -2,8 +2,8 @@
 
 Analyze a matched tumor and normal whole-genome pair in an existing gwflow
 Workflow. REDUX processes the two CRAMs independently. COBALT measures
-read depth, and optional AMBER measures B-allele frequencies. Both Tasks
-can run concurrently on the same pair of indexed BAMs. Optional PURPLE
+read depth, and AMBER measures B-allele frequencies. Both Tasks
+can run concurrently on the same pair of indexed BAMs. PURPLE
 then fits purity, ploidy, and copy numbers from both profiles.
 
 ```text
@@ -14,10 +14,18 @@ normal CRAM + CRAI ── normal_redux ──┘   and indexes   └── amber
 COBALT + AMBER ── purple ── purity, somatic_copy_numbers, gene_copy_numbers, purple_qc
 ```
 
-The composite exposes the compressed profiles and, with PURPLE enabled,
-four fit and QC files. Alignments, profiler segmentation files, and AMBER
+The composite always exposes two compressed profiles and four PURPLE
+files. Alignments, profiler segmentation files, and AMBER
 QC stay internal. Scientific agreement with the upstream pipeline has
 not been evaluated.
+
+## Upgrading to v0.3.1
+
+**Breaking change.** Every `oncoanalyzer(...)` call now includes REDUX,
+COBALT, AMBER, and PURPLE. Calls that already supplied all four tools'
+inputs and budgets continue to work. For a partial workflow, add the
+missing reference inputs and job budgets shown below, or use the
+[standalone tool packages](#build-and-test-a-checkout) for individual steps.
 
 ## Register an analysis group
 
@@ -55,13 +63,11 @@ genes = analysis.outputs["gene_copy_numbers"]
 qc = analysis.outputs["purple_qc"]
 ```
 
-To enable AMBER, supply `amber_loci` as a GRCh38 candidate sites VCF
-(`.vcf` or `.vcf.gz`) and add an `amber` resource budget. AMBER uses the
-FASTA and FAI from `redux_reference`.
+Supply `amber_loci` as a GRCh38 candidate sites VCF (`.vcf` or `.vcf.gz`).
+AMBER uses the FASTA and FAI from `redux_reference`.
 
-To enable PURPLE, also supply `purple_reference` with the gene and
-transcript/exon CSV files from the same GRCh38 HMF Ensembl cache and a
-`purple` budget. PURPLE reuses the indexed reference, dictionary, and GC
+Supply `purple_reference` with the gene and transcript/exon CSV files
+from the same GRCh38 HMF Ensembl cache. PURPLE reuses the indexed reference, dictionary, and GC
 profile. It reads frequencies, segments, and QC from AMBER along with
 ratios and both sets of segments from COBALT. The purity table includes ploidy. Check `purple_qc` before using a fit.
 
@@ -69,12 +75,10 @@ This implements the paired copy-number analysis with
 [PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
 It omits variant calling, variant-assisted fitting, driver analysis, and charts.
 
-For AMBER and COBALT alone, omit `purple_reference` and the `purple` entries
-in both mappings. For read depth alone, also omit `amber_loci` and the
-`amber` entries. Only `read_depth_ratios` will be available.
-
-Use a unique Workflow key for each pair. The example budgets are for small
-test inputs. Set `cores`, `memory`, and `walltime` for each job. Optional Slurm
+Use a unique Workflow key for each pair. Provide all five job budgets in
+`resources`, one for each REDUX job and one each for COBALT, AMBER, and
+PURPLE. The example budgets are for small test inputs. Set `cores`,
+`memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
 The REDUX, COBALT, AMBER, and PURPLE development builds need absolute
 local SIF paths. Omit individual overrides to use the corresponding

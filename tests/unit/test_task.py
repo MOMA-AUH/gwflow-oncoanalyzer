@@ -2,33 +2,43 @@ import gzip
 import runpy
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
 import gwflow_genomics
 import gwflow_hmftools_amber
 import gwflow_hmftools_cobalt
+import gwflow_hmftools_purple
 import gwflow_hmftools_redux
 from gwflow import CompositeTask, Task, Workflow, task_template
 from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, oncoanalyzer
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif"}
+IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
+          "amber": "/shared/amber.sif", "purple": "/shared/purple.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
-JOBS = ("tumor_redux", "normal_redux", "cobalt")
+JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple")
+OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
+           "gene_copy_numbers", "purple_qc"}
 RESOURCES = {name: dict(BUDGET, cores=i) for i, name in enumerate(JOBS, start=1)}
 
 
-def build(**changes):
-    args = dict(
+def arguments():
+    return dict(
         tumor=CramSample("Case-T", "T.cram", "T.crai"),
         normal=CramSample("Case-N", "N.cram", "N.crai"),
         redux_reference=ReduxReference("ref.fa", "ref.fai", "ref.dict", 38),
         cobalt_reference=CobaltReference("profile.cnp", 38),
+        amber_loci=Path("sites.vcf"),
+        purple_reference=PurpleReference("cache/genes.csv", "cache/transcripts.csv"),
         resources=RESOURCES,
         images=IMAGES,
     )
-    return oncoanalyzer(**(args | changes))
+
+
+def build(**changes):
+    return oncoanalyzer(**(arguments() | changes))
 
 
 @task_template
@@ -42,58 +52,41 @@ def mapping():
 
 
 class CompositeTests(unittest.TestCase):
-    def test_purple_exposes_copy_numbers_and_fit_alongside_both_profiles(self):
-        reference = PurpleReference(Path("cache/genes.csv"), "cache/transcripts.csv")
-        pair = build(amber_loci="sites.vcf", purple_reference=reference,
-                     resources=dict(RESOURCES, amber=BUDGET, purple=BUDGET),
-                     images=dict(IMAGES, amber="/a.sif", purple="/p.sif"))
-        self.assertCountEqual(pair.inputs, [*build().inputs, "sites.vcf", Path("cache/genes.csv"),
-                                            "cache/transcripts.csv"])
-        outputs = {"purity", "somatic_copy_numbers", "gene_copy_numbers", "purple_qc"}
-        for key in outputs:
-            self.assertEqual(pair.retained[key].task_name, "purple")
-        with tempfile.TemporaryDirectory() as work:
-            handle = Workflow(working_dir=work).task(pair, key="both")
-            self.assertEqual(set(handle.outputs), outputs | {"read_depth_ratios", "b_allele_frequencies"})
+    def test_all_reference_arguments_are_required(self):
+        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference"):
+            args = arguments()
+            del args[name]
+            with self.subTest(name=name), self.assertRaisesRegex(TypeError, name):
+                oncoanalyzer(**args)
 
-    def test_purple_requires_amber_reference_files_and_its_own_budget(self):
-        cache = PurpleReference("genes.csv", "exons.csv")
-        with self.assertRaisesRegex(ValueError, "amber_loci"):
-            build(purple_reference=cache, resources=dict(RESOURCES, purple=BUDGET))
-        with self.assertRaisesRegex(TypeError, "PurpleReference"):
-            build(purple_reference="cache", amber_loci="sites.vcf")
+    def test_partial_workflows_cannot_skip_stages(self):
+        for omitted in (("amber_loci", "purple_reference"), ("purple_reference",)):
+            args = arguments()
+            for name in omitted:
+                del args[name]
+            skipped = {name.split("_")[0] for name in omitted}
+            args["resources"] = {job: budget for job, budget in RESOURCES.items() if job not in skipped}
+            args["images"] = {tool: path for tool, path in IMAGES.items() if tool not in skipped}
+            with self.subTest(omitted=omitted), self.assertRaisesRegex(TypeError, "purple_reference"):
+                oncoanalyzer(**args)
+
+    def test_invalid_profiling_inputs(self):
+        for loci in (None, "", Path("."), 42):
+            with self.subTest(loci=loci), self.assertRaisesRegex(ValueError, "amber_loci"):
+                build(amber_loci=loci)
+        for reference in (None, "cache"):
+            with self.subTest(reference=reference), self.assertRaisesRegex(TypeError, "PurpleReference"):
+                build(purple_reference=reference)
         with self.assertRaisesRegex(ValueError, "gene_data"):
             PurpleReference("", "exons.csv")
         with self.assertRaisesRegex(ValueError, "trans_exon_data"):
             PurpleReference("genes.csv", None)
-        with self.assertRaisesRegex(ValueError, "Missing resources keys: purple"):
-            build(amber_loci="sites.vcf", resources=dict(RESOURCES, amber=BUDGET), purple_reference=cache)
-        with self.assertRaisesRegex(ValueError, "Unknown images key 'purple'"):
-            build(images=dict(IMAGES, purple="/p.sif"))
-        with self.assertRaisesRegex(ValueError, "Unknown resources key 'purple'"):
-            build(resources=dict(RESOURCES, purple=BUDGET))
-
-    def test_amber_requires_both_loci_and_budget(self):
-        resources = dict(RESOURCES, amber=BUDGET)
-        with self.assertRaisesRegex(ValueError, "Missing resources keys: amber"):
-            build(amber_loci="sites.vcf")
-        with self.assertRaisesRegex(ValueError, "Unknown resources key 'amber'"):
-            build(resources=resources)
-        with self.assertRaisesRegex(ValueError, "Unknown images key 'amber'"):
-            build(images=dict(IMAGES, amber="/a.sif"))
-        with self.assertRaisesRegex(ValueError, "amber_loci"):
-            build(amber_loci="", resources=resources, images=dict(IMAGES, amber="/a.sif"))
-        with patch("gwflow_hmftools_amber.task._image", return_value="/a.sif") as image:
-            build(amber_loci=Path("sites.vcf"), resources=resources)
-            image.assert_called_once_with(None)
 
     def test_amber_shares_redux_alignments_and_reference_with_existing_tasks(self):
-        resources = dict(RESOURCES, amber=dict(BUDGET, cores=4))
-        images = dict(IMAGES, amber="/shared/amber.sif")
         with patch("gwflow_oncoanalyzer.task.redux", wraps=gwflow_hmftools_redux.redux) as redux, \
              patch("gwflow_oncoanalyzer.task.cobalt", wraps=gwflow_hmftools_cobalt.cobalt) as cobalt, \
              patch("gwflow_oncoanalyzer.task.amber", wraps=gwflow_hmftools_amber.amber) as amber:
-            pair = build(amber_loci="sites.vcf.gz", resources=resources, images=images)
+            pair = build(amber_loci="sites.vcf.gz")
         self.assertEqual(redux.call_count, 2)
         amber.assert_called_once()
         args = amber.call_args.kwargs
@@ -101,34 +94,31 @@ class CompositeTests(unittest.TestCase):
             self.assertIs(args[role], cobalt.call_args.kwargs[role])
         self.assertEqual(args["reference"], gwflow_hmftools_amber.AmberReference(
             "ref.fa", "ref.fai", "sites.vcf.gz", 38))
-        self.assertEqual(args["resources"], resources["amber"])
-        self.assertEqual(args["image"], images["amber"])
-        self.assertCountEqual(pair.inputs, [*build().inputs, "sites.vcf.gz"])
-        self.assertEqual(set(pair.retained), {"read_depth_ratios", "b_allele_frequencies"})
-        source = pair.retained["b_allele_frequencies"]
-        self.assertEqual((source.task_name, source.name), ("amber", "b_allele_frequencies"))
-        with tempfile.TemporaryDirectory() as work:
-            handle = Workflow(working_dir=work).task(pair, key="both")
-            self.assertEqual(set(handle.outputs), set(pair.retained))
+        self.assertEqual(args["resources"], RESOURCES["amber"])
+        self.assertEqual(args["image"], IMAGES["amber"])
+        self.assertIn("sites.vcf.gz", pair.inputs)
 
     def test_public_interface_and_repeated_registration(self):
         self.assertIs(CramSample, gwflow_genomics.CramSample)
         self.assertIs(ReduxReference, gwflow_hmftools_redux.ReduxReference)
         self.assertIs(CobaltReference, gwflow_hmftools_cobalt.CobaltReference)
+        self.assertIs(PurpleReference, gwflow_hmftools_purple.PurpleReference)
         pair = build()
         self.assertIsInstance(pair, CompositeTask)
         self.assertCountEqual(pair.inputs, ["T.cram", "T.crai", "N.cram", "N.crai",
-                                            "ref.fa", "ref.fai", "ref.dict", "profile.cnp"])
-        self.assertEqual(list(pair.retained), ["read_depth_ratios"])
-        source = pair.retained["read_depth_ratios"]
-        self.assertEqual((source.task_name, source.name), ("cobalt", "read_depth_ratios"))
+                                            "ref.fa", "ref.fai", "ref.dict", "profile.cnp",
+                                            Path("sites.vcf"), "cache/genes.csv", "cache/transcripts.csv"])
+        self.assertEqual(set(pair.retained), OUTPUTS)
+        owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
+        for name, source in pair.retained.items():
+            self.assertEqual((source.task_name, source.name), (owners.get(name, "purple"), name))
         with tempfile.TemporaryDirectory() as work:
             workflow = Workflow(working_dir=work)
             for key in ("group_A", "group_B"):
                 registered = workflow.task(pair, key=key)
-                self.assertEqual(list(registered.outputs), ["read_depth_ratios"])
-                output = registered.outputs["read_depth_ratios"]
-                self.assertEqual(output.task_name, f"oncoanalyzer__{key}")
+                self.assertEqual(set(registered.outputs), OUTPUTS)
+                for output in registered.outputs.values():
+                    self.assertEqual(output.task_name, f"oncoanalyzer__{key}")
 
     def test_child_connections_budgets_and_ownership(self):
         with patch("gwflow_oncoanalyzer.task.redux", wraps=gwflow_hmftools_redux.redux) as redux, \
@@ -161,14 +151,17 @@ class CompositeTests(unittest.TestCase):
 
     def test_partial_and_default_images(self):
         # Emulate released manifests while keeping source builds unpublished.
-        with patch("gwflow_hmftools_redux.task._image", return_value="/r.sif") as r, \
-             patch("gwflow_hmftools_cobalt.task._image", return_value="/c.sif") as c:
-            for images in (None, {}, {"redux": "/new.sif"}, {"cobalt": "/new.sif"}):
-                r.reset_mock()
-                c.reset_mock()
+        for images in (None, {}, *({tool: "/new.sif"} for tool in IMAGES)):
+            with self.subTest(images=images), ExitStack() as stack:
+                lookups = {
+                    tool: stack.enter_context(patch(f"gwflow_hmftools_{tool}.task._image", return_value=path))
+                    for tool, path in IMAGES.items()
+                }
                 build(images=images)
-                self.assertEqual([call.args[0] for call in r.call_args_list], [(images or {}).get("redux")] * 2)
-                c.assert_called_once_with((images or {}).get("cobalt"))
+                for tool, lookup in lookups.items():
+                    expected = (images or {}).get(tool)
+                    self.assertEqual([call.args[0] for call in lookup.call_args_list],
+                                     [expected] * (2 if tool == "redux" else 1))
 
     def test_invalid_images(self):
         with self.assertRaisesRegex(TypeError, "images"):
@@ -199,11 +192,11 @@ class CompositeTests(unittest.TestCase):
 
 
 class ParentTests(unittest.TestCase):
-    def test_example_enables_paired_purple(self):
+    def test_example_exposes_all_six_outputs(self):
         images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif"}
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
-        self.assertIn("purity", workflow["analysis"].outputs)
+        self.assertEqual(set(workflow["analysis"].outputs), OUTPUTS)
 
     def test_same_window_required(self):
         count = runpy.run_path(ROOT / "example/check_ratios.py")["count_paired"]
