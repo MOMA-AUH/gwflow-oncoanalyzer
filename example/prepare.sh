@@ -41,3 +41,9 @@ for index, chrom in enumerate((*range(1, 23), 'X', 'Y'), 1):
 Path('ensembl_gene_data.csv').write_text('\n'.join(genes) + '\n')
 Path('ensembl_trans_exon_data.csv').write_text('\n'.join(exons) + '\n')
 PYTHON
+
+# Example intervals and hotspot lists only. The simulated pair may yield empty VCFs.
+printf 'chr21\t25763000\t46120000\n' > panel.bed
+printf 'chr21\t25000000\t46200000\n' > confidence.bed
+head -n 6 ../chr21.test.vcf > somatic.vcf
+sed '3,6d' ../chr21.test.vcf > germline.vcf

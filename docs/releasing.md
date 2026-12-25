@@ -2,7 +2,7 @@
 
 The version in `pyproject.toml` sets the package version and its matching release tag. The release workflow starts when GitHub receives that protected tag.
 
-Before tagging, publish the five exact dependency builds listed in the [README](../README.md) and verify their released image defaults. Leave `GWFLOW_LOCAL_CHANNEL`, `REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, and `PURPLE_SIF` unset for release testing. Oncoanalyzer has no image of its own.
+Before tagging, publish the pinned dependency builds listed in the [README](../README.md) and verify their released image defaults. Leave `GWFLOW_LOCAL_CHANNEL`, `REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, and `PURPLE_SIF` unset for release testing. Oncoanalyzer has no image of its own.
 
 ## Prepare access
 
@@ -44,7 +44,7 @@ A failed lookup stops the check. Resolve the error before tagging.
 3. Wait for the default-branch push run of `ci.yml` to complete successfully.
 4. When authorized to publish, tag that commit with `v` followed by the exact package version.
 
-CI builds the noarch package and runs installed unit and integration tests in a fresh Conda environment for gwflow 1.2.1 and the latest stable 1.x. CI builds the shared and tool packages from pinned commits in a local channel, uses their four images, and runs the chromosome 21 example through Apptainer.
+CI builds the noarch package and runs installed unit and integration tests in a fresh Conda environment for gwflow 1.2.1 and the latest stable 1.x. CI builds the shared and tool packages from pinned commits in a local channel, uses their images, and runs the chromosome 21 example through Apptainer.
 
 After a merge, the push run can reuse a successful pull request run. It compares Git tree hashes, which identify the files and paths in each checkout. If the hashes match and the test evidence is available, the push run links to the pull request run in its summary. Otherwise, it runs the full qualification. The release guard still requires a successful `gwflow-ci` check on the default-branch push run for the tagged commit.
 

@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from gwflow import CompositeTask, task_template
@@ -7,6 +8,17 @@ from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
 from gwflow_hmftools_purple import PurpleReference, purple
 from gwflow_hmftools_redux import ReduxReference, redux
+from gwflow_hmftools_sage import SageReference, sage
+
+
+@dataclass(frozen=True)
+class SagePanel:
+    """Panel and high-confidence BEDs with mode-specific GRCh38 hotspot VCFs."""
+
+    panel: str | Path
+    high_confidence: str | Path
+    somatic_hotspots: str | Path
+    germline_hotspots: str | Path
 
 
 def _check_keys(name, values, keys, *, required):
@@ -30,10 +42,11 @@ def oncoanalyzer(
     cobalt_reference: CobaltReference,
     amber_loci: str | Path,
     purple_reference: PurpleReference,
+    sage_panel: SagePanel,
     resources: Mapping[str, Mapping],
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
-    """Run paired REDUX, profile the alignments with COBALT and AMBER, and fit PURPLE."""
+    """Call paired variants and fit purity, ploidy, and copy numbers from indexed CRAMs."""
     if not isinstance(tumor, CramSample) or not isinstance(normal, CramSample):
         raise TypeError("tumor and normal must each be a CramSample")
     if not isinstance(redux_reference, ReduxReference) or not isinstance(cobalt_reference, CobaltReference):
@@ -42,11 +55,13 @@ def oncoanalyzer(
         raise ValueError("amber_loci must be a VCF file path")
     if not isinstance(purple_reference, PurpleReference):
         raise TypeError("purple_reference must be a PurpleReference")
-    analyses = ("cobalt", "amber", "purple")
+    if not isinstance(sage_panel, SagePanel):
+        raise TypeError("sage_panel must be a SagePanel")
+    analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
-    _check_keys("images", images, ("redux", *analyses), required=False)
+    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage"), required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
             raise ValueError(f"images[{tool!r}] must be an absolute SIF path")
@@ -55,6 +70,8 @@ def oncoanalyzer(
         tumor.cram, tumor.crai, normal.cram, normal.crai,
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
         cobalt_reference.gc_profile, amber_loci,
+        sage_panel.panel, sage_panel.high_confidence,
+        sage_panel.somatic_hotspots, sage_panel.germline_hotspots,
         purple_reference.gene_data, purple_reference.trans_exon_data,
     ])
 
@@ -86,6 +103,19 @@ def oncoanalyzer(
         image=images.get("amber"),
     ))
     task.retain("b_allele_frequencies", source=frequencies.outputs["b_allele_frequencies"])
+
+    for mode, hotspots in (("somatic", sage_panel.somatic_hotspots),
+                           ("germline", sage_panel.germline_hotspots)):
+        alias = f"sage_{mode}"
+        calls = task.task(sage(
+            tumor=tumor_bam, normal=normal_bam, mode=mode,
+            reference=SageReference(redux_reference.fasta, redux_reference.fai,
+                                    redux_reference.sequence_dict, sage_panel.panel,
+                                    sage_panel.high_confidence, hotspots),
+            resources=resources[alias], image=images.get("sage"),
+        ), alias=alias)
+        for name, output in calls.outputs.items():
+            task.retain(f"{alias}_{name}", source=output)
 
     fit = task.task(purple(
         tumor=tumor.sample_name,

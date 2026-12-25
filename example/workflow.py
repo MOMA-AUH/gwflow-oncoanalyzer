@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 
 from gwflow import Task, Workflow, shell, task_template
-from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, oncoanalyzer
+from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, SagePanel, oncoanalyzer
 
 
 @task_template
@@ -18,8 +18,8 @@ def check_ratios(table):
 
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
-# All four tools run. These variables only override their released images.
-images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple")
+# All tools run. These variables only override their released images.
+images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage")
           if (key := f"{tool.upper()}_SIF") in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 analysis = gwf.task(
@@ -33,6 +33,8 @@ analysis = gwf.task(
             gene_data="data/ensembl_gene_data.csv",
             trans_exon_data="data/ensembl_trans_exon_data.csv",
         ),
+        sage_panel=SagePanel("data/panel.bed", "data/confidence.bed",
+                             "data/somatic.vcf", "data/germline.vcf"),
         resources=profile["resources"],
         images=images or None,
     ),
