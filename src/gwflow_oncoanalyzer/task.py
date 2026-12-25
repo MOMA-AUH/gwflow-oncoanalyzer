@@ -8,7 +8,7 @@ from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
 from gwflow_hmftools_esvee import EsveeReference, esvee
 from gwflow_hmftools_pave import PaveReference, pave
-from gwflow_hmftools_purple import PurpleReference, purple
+from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple
 from gwflow_hmftools_redux import ReduxReference, redux
 from gwflow_hmftools_sage import SageReference, sage
 
@@ -46,6 +46,7 @@ def oncoanalyzer(
     purple_reference: PurpleReference,
     sage_panel: SagePanel,
     sage_pon: str | Path,
+    driver_panel: str | Path,
     resources: Mapping[str, Mapping],
     bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
@@ -63,6 +64,8 @@ def oncoanalyzer(
         raise TypeError("sage_panel must be a SagePanel")
     if not isinstance(sage_pon, (str, Path)) or not Path(sage_pon).name:
         raise ValueError("sage_pon must be the somatic panel of normals file")
+    if not isinstance(driver_panel, (str, Path)) or not Path(driver_panel).name:
+        raise ValueError("driver_panel must be a driver gene TSV path")
     if bwa_image is not None and (not isinstance(bwa_image, (str, Path)) or not Path(bwa_image).name):
         raise ValueError("bwa_image must be a BWA-MEM reference index image path")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
@@ -80,7 +83,7 @@ def oncoanalyzer(
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
         cobalt_reference.gc_profile, amber_loci,
         sage_panel.panel, sage_panel.high_confidence,
-        sage_panel.somatic_hotspots, sage_panel.germline_hotspots, sage_pon,
+        sage_panel.somatic_hotspots, sage_panel.germline_hotspots, sage_pon, driver_panel,
         purple_reference.gene_data, purple_reference.trans_exon_data,
         *([bwa_image] if bwa_image is not None else []),
     ])
@@ -118,6 +121,7 @@ def oncoanalyzer(
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
         purple_reference.gene_data, purple_reference.trans_exon_data,
     )
+    annotated = {}
     for mode, hotspots in (("somatic", sage_panel.somatic_hotspots),
                            ("germline", sage_panel.germline_hotspots)):
         alias = f"sage_{mode}"
@@ -136,6 +140,7 @@ def oncoanalyzer(
             pon=sage_pon if mode == "somatic" else None,
             resources=resources[f"pave_{mode}"], image=images.get("pave"),
         ), alias=f"pave_{mode}")
+        annotated[mode] = annotation.outputs
         for name, output in annotation.outputs.items():
             task.retain(f"pave_{mode}_{name}", source=output)
 
@@ -158,6 +163,12 @@ def oncoanalyzer(
         sequence_dict=redux_reference.sequence_dict,
         gc_profile=cobalt_reference.gc_profile,
         reference=purple_reference,
+        variants=PurpleVariants(
+            somatic=annotated["somatic"], germline=annotated["germline"],
+            structural=structural.outputs, driver_panel=driver_panel,
+            somatic_hotspots=sage_panel.somatic_hotspots,
+            germline_hotspots=sage_panel.germline_hotspots,
+        ),
         resources=resources["purple"],
         image=images.get("purple"),
     ))

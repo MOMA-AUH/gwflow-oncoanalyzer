@@ -90,7 +90,7 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-purple
-          ref: 704a3cebcf57d3c8ee6491323f58ec67041ffe71
+          ref: eca3bd2fa2721bc467ef778e3b75060e663276cb
           path: .ci/gwflow-hmftools-purple
           persist-credentials: false
       - name: Build pinned dependencies and verify tool images

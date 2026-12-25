@@ -92,6 +92,15 @@ def check_purple(directory):
     with (directory / "tumour.purple.qc").open() as stream:
         qc = dict(csv.reader(stream, delimiter="\t"))
     assert qc["QCStatus"] == "PASS" and int(qc["CopyNumberSegments"]) == len(segments)
+    for mode in ("somatic", "germline"):
+        with (directory / f"tumour.purple.driver.catalog.{mode}.tsv").open() as stream:
+            assert {"gene", "driver"} <= set(stream.readline().strip().split("\t"))
+    for kind in ("somatic", "germline", "sv", "sv.germline"):
+        path = directory / f"tumour.purple.{kind}.vcf.gz"
+        with gzip.open(path, "rt") as stream:
+            assert any(line.startswith("#CHROM") for line in stream)
+        with gzip.open(str(path) + ".tbi", "rb") as stream:
+            assert stream.read(4) == b"TBI\x01"
     return len(segments)
 
 
@@ -100,6 +109,9 @@ def exercise(work):
     assert set(analysis.outputs) == {
         "read_depth_ratios", "b_allele_frequencies", "purity",
         "pave_somatic_vcf", "pave_somatic_tbi", "pave_germline_vcf", "pave_germline_tbi",
+        "somatic_drivers", "germline_drivers", "somatic_vcf", "somatic_tbi",
+        "germline_vcf", "germline_tbi", "somatic_sv_vcf", "somatic_sv_tbi",
+        "germline_sv_vcf", "germline_sv_tbi",
         "esvee_somatic_vcf", "esvee_somatic_tbi", "esvee_germline_vcf", "esvee_germline_tbi",
         "esvee_unfiltered_vcf", "esvee_unfiltered_tbi",
         "sage_somatic_vcf", "sage_somatic_tbi", "sage_germline_vcf", "sage_germline_tbi",
@@ -112,6 +124,11 @@ def exercise(work):
     internal.extend(results / COBALT / f"{sample}.cobalt.ratio.pcf" for sample in ("tumour", "normal"))
     purple = [results / PURPLE / f"tumour.purple.{suffix}"
               for suffix in ("purity.tsv", "cnv.somatic.tsv", "cnv.gene.tsv", "qc")]
+    for mode in ("somatic", "germline"):
+        purple.append(results / PURPLE / f"tumour.purple.driver.catalog.{mode}.tsv")
+    for kind in ("somatic", "germline", "sv", "sv.germline"):
+        vcf = results / PURPLE / f"tumour.purple.{kind}.vcf.gz"
+        purple.extend([vcf, Path(str(vcf) + ".tbi")])
     windows = results / CHECK / "windows.txt"
     alignments = [results / task / f"{sample}.redux.bam{suffix}"
                   for task, sample in zip(REDUX, ("tumour", "normal"))
@@ -124,6 +141,7 @@ def exercise(work):
                      ("panel.bed", "confidence.bed", "somatic.vcf", "germline.vcf"))
     inputs.update({p: digest(p) for p in originals})
     inputs[work / "data/pon.tsv"] = digest(work / "data/pon.tsv")
+    inputs[work / "data/drivers.tsv"] = digest(work / "data/drivers.tsv")
     first = run(32, GROUP)
     variants = []
     call_sets = [(job, *job.split("/")[-1].split("_")) for job in (*SAGE, *PAVE)]

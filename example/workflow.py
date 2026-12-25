@@ -36,6 +36,7 @@ analysis = gwf.task(
         sage_panel=SagePanel("data/panel.bed", "data/confidence.bed",
                              "data/somatic.vcf", "data/germline.vcf"),
         sage_pon="data/pon.tsv",
+        driver_panel="data/drivers.tsv",
         bwa_image=None,  # Build the BWA-MEM index for this small simulated reference.
         resources=profile["resources"],
         images=images or None,
