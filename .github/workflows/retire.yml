@@ -1,0 +1,31 @@
+name: Retire superseded pre-1.0 builds
+on:
+  push:
+    tags: ['v-maintenance-renumber-20261226']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gwflow-oncoanalyzer-release
+  cancel-in-progress: false
+
+jobs:
+  retire:
+    if: >-
+      github.repository == 'MOMA-AUH/gwflow-oncoanalyzer' &&
+      github.repository_id == '1508783786' &&
+      github.actor_id == '5486653' &&
+      github.ref_protected &&
+      github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: anaconda-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Confirm every original distribution and retire the superseded releases
+        env:
+          ANACONDA_API_TOKEN: ${{ secrets.ANACONDA_API_TOKEN }}
+        run: python3 -I scripts/retire.py
