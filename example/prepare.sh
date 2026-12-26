@@ -59,3 +59,17 @@ cat > drivers.tsv <<'PANEL'
 gene	reportMissense	reportNonsense	reportSplice	reportDeletion	reportHetDeletion	hetDeletionThreshold	reportLoh	reportDisruption	reportAmplification	amplificationRatio	reportSomaticHotspot	likelihoodType	reportGermlineVariant	reportGermlineHotspot	reportGermlineDisruption	reportGermlineDeletion	reportGermlineAmplification	additionalReportedTranscripts	reportPGX	reportHighExpression	reportNovelSpliceJunction
 TEST21	TRUE	TRUE	TRUE	TRUE	FALSE	0.6	FALSE	TRUE	FALSE	3	TRUE	TSG	NONE	NONE	NONE	NONE	FALSE		FALSE	FALSE	FALSE
 PANEL
+
+# Additional invented annotation tables for LINX.
+cat > ensembl_protein_features.csv <<'CSV'
+TranscriptId,TranslationId,ProteinFeatureId,SeqStart,SeqEnd,HitDescription
+21,21,21,1,25,Test
+CSV
+cat > ensembl_trans_splice_data.csv <<'CSV'
+TransId,PreSpliceAcceptorPosition
+21,33599149
+CSV
+cat > fusions.csv <<'CSV'
+Type,FiveGene,ThreeGene,PubMedId,CancerTypes,KnownExonTranscript,KnownExonUpRange,KnownExonDownRange,HighImpactPromiscuous,Overrides
+KNOWN_PAIR,TEST21,TEST22,,,,,,FALSE,
+CSV
