@@ -7,6 +7,7 @@ from gwflow_genomics import BamSample, CramSample
 from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
 from gwflow_hmftools_esvee import EsveeReference, esvee
+from gwflow_hmftools_linx import LinxReference, linx
 from gwflow_hmftools_pave import PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple
 from gwflow_hmftools_redux import ReduxReference, redux
@@ -21,6 +22,15 @@ class SagePanel:
     high_confidence: str | Path
     somatic_hotspots: str | Path
     germline_hotspots: str | Path
+
+
+@dataclass(frozen=True)
+class LinxAnnotations:
+    """Additional HMF Ensembl cache tables and the known fusions CSV for LINX."""
+
+    protein_features: str | Path
+    trans_splice_data: str | Path
+    known_fusions: str | Path
 
 
 def _check_keys(name, values, keys, *, required):
@@ -47,11 +57,12 @@ def oncoanalyzer(
     sage_panel: SagePanel,
     sage_pon: str | Path,
     driver_panel: str | Path,
+    linx_annotations: LinxAnnotations,
     resources: Mapping[str, Mapping],
     bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
-    """Call paired variants and fit purity, ploidy, and copy numbers from indexed CRAMs."""
+    """Analyze paired CRAMs through variant calling, copy-number fitting, and somatic LINX."""
     if not isinstance(tumor, CramSample) or not isinstance(normal, CramSample):
         raise TypeError("tumor and normal must each be a CramSample")
     if not isinstance(redux_reference, ReduxReference) or not isinstance(cobalt_reference, CobaltReference):
@@ -66,14 +77,16 @@ def oncoanalyzer(
         raise ValueError("sage_pon must be the somatic panel of normals file")
     if not isinstance(driver_panel, (str, Path)) or not Path(driver_panel).name:
         raise ValueError("driver_panel must be a driver gene TSV path")
+    if not isinstance(linx_annotations, LinxAnnotations):
+        raise TypeError("linx_annotations must be LinxAnnotations")
     if bwa_image is not None and (not isinstance(bwa_image, (str, Path)) or not Path(bwa_image).name):
         raise ValueError("bwa_image must be a BWA-MEM reference index image path")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
-                "pave_somatic", "pave_germline", "esvee")
+                "pave_somatic", "pave_germline", "esvee", "linx")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
-    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee"), required=False)
+    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx"), required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
             raise ValueError(f"images[{tool!r}] must be an absolute SIF path")
@@ -85,6 +98,8 @@ def oncoanalyzer(
         sage_panel.panel, sage_panel.high_confidence,
         sage_panel.somatic_hotspots, sage_panel.germline_hotspots, sage_pon, driver_panel,
         purple_reference.gene_data, purple_reference.trans_exon_data,
+        linx_annotations.protein_features, linx_annotations.trans_splice_data,
+        linx_annotations.known_fusions,
         *([bwa_image] if bwa_image is not None else []),
     ])
 
@@ -174,4 +189,20 @@ def oncoanalyzer(
     ))
     for name, output in fit.outputs.items():
         task.retain(name, source=output)
+
+    interpretation = task.task(linx(
+        tumor=tumor.sample_name,
+        purple=fit.outputs,
+        reference=LinxReference(
+            gene_data=purple_reference.gene_data,
+            trans_exon_data=purple_reference.trans_exon_data,
+            protein_features=linx_annotations.protein_features,
+            trans_splice_data=linx_annotations.trans_splice_data,
+            driver_panel=driver_panel,
+            known_fusions=linx_annotations.known_fusions,
+        ),
+        resources=resources["linx"], image=images.get("linx"),
+    ))
+    for name, output in interpretation.outputs.items():
+        task.retain(f"linx_{name}", source=output)
     return task
