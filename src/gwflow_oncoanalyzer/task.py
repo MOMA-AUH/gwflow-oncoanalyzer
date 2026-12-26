@@ -1,5 +1,7 @@
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib.metadata import version
 from pathlib import Path
 
 from gwflow import CompositeTask, task_template
@@ -9,6 +11,7 @@ from gwflow_hmftools_bamtools import BamToolsReference, bamtools
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
 from gwflow_hmftools_esvee import EsveeReference, esvee
 from gwflow_hmftools_linx import LinxReference, linx, linx_germline, linx_visualize
+from gwflow_hmftools_orange import orange
 from gwflow_hmftools_pave import PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple
 from gwflow_hmftools_qsee import qsee
@@ -47,6 +50,14 @@ def _check_keys(name, values, keys, *, required):
             raise ValueError(f"Missing {name} keys: {', '.join(missing)}")
 
 
+def _pipeline_version():
+    # A source checkout may be on a different revision than the installed package.
+    source = Path(__file__).resolve().parents[1]
+    if source.name == "src" and (source.parent / "pyproject.toml").is_file():
+        return tomllib.loads((source.parent / "pyproject.toml").read_text())["project"]["version"]
+    return version("gwflow-oncoanalyzer")
+
+
 @task_template
 def oncoanalyzer(
     *,
@@ -65,7 +76,7 @@ def oncoanalyzer(
     bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
-    """Analyze paired genomes and assess their quality with QSEE."""
+    """Analyze paired genomes and produce the QSEE quality assessment and ORANGE report."""
     if not isinstance(tumor, CramSample) or not isinstance(normal, CramSample):
         raise TypeError("tumor and normal must each be a CramSample")
     if not isinstance(redux_reference, ReduxReference) or not isinstance(cobalt_reference, CobaltReference):
@@ -88,12 +99,12 @@ def oncoanalyzer(
         raise ValueError("bwa_image must be a BWA-MEM reference index image path")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
                 "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize",
-                "tumor_bamtools", "normal_bamtools", "qsee")
+                "tumor_bamtools", "normal_bamtools", "qsee", "orange")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
-    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee"),
-                required=False)
+    tools = ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee", "orange")
+    _check_keys("images", images, tools, required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
             raise ValueError(f"images[{tool!r}] must be an absolute SIF path")
@@ -259,4 +270,19 @@ def oncoanalyzer(
     ))
     for key, output in quality.outputs.items():
         task.retain(f"qsee_{key}", source=output)
+
+    report = task.task(orange(
+        tumor=tumor.sample_name,
+        normal=normal.sample_name,
+        pipeline_version=_pipeline_version(),
+        purple=fit.outputs,
+        linx=interpretations["linx"],
+        linx_germline=interpretations["linx_germline"],
+        linx_reportable_plots=plots.outputs["reportable_plots"],
+        qsee_report_png=quality.outputs["report_png"],
+        resources=resources["orange"],
+        image=images.get("orange"),
+    ))
+    for key, output in report.outputs.items():
+        task.retain(f"orange_{key}", source=output)
     return task

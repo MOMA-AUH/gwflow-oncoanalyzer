@@ -1,6 +1,7 @@
 import gzip
 import runpy
 import tempfile
+import tomllib
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -10,6 +11,7 @@ import gwflow_genomics
 import gwflow_hmftools_amber
 import gwflow_hmftools_bamtools
 import gwflow_hmftools_cobalt
+import gwflow_hmftools_orange
 import gwflow_hmftools_purple
 import gwflow_hmftools_qsee
 import gwflow_hmftools_redux
@@ -23,10 +25,10 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
           "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
           "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif", "bamtools": "/shared/bamtools.sif",
-          "qsee": "/shared/qsee.sif"}
+          "qsee": "/shared/qsee.sif", "orange": "/shared/orange.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
 JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize",
-        "tumor_bamtools", "normal_bamtools", "qsee")
+        "tumor_bamtools", "normal_bamtools", "qsee", "orange")
 OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
            "gene_copy_numbers", "purple_qc"}
 CALLS = {f"{tool}_{mode}_{kind}" for tool in ("sage", "pave") for mode in ("somatic", "germline") for kind in ("vcf", "tbi")}
@@ -45,6 +47,8 @@ QUALITY_TABLES = {
 OUTPUTS.update(QUALITY_TABLES)
 QSEE = {"qsee_status", "qsee_vis_data", "qsee_report_pdf", "qsee_report_png"}
 OUTPUTS.update(QSEE)
+ORANGE = {"orange_pdf", "orange_json", "orange_bundle"}
+OUTPUTS.update(ORANGE)
 STRUCTURAL = {f"esvee_{mode}_{kind}" for mode in ("somatic", "germline", "unfiltered")
               for kind in ("vcf", "tbi")}
 OUTPUTS.update(STRUCTURAL)
@@ -158,7 +162,9 @@ class CompositeTests(unittest.TestCase):
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            if name in QSEE:
+            if name in ORANGE:
+                self.assertEqual((source.task_name, source.name), ("orange", name.removeprefix("orange_")))
+            elif name in QSEE:
                 self.assertEqual((source.task_name, source.name), ("qsee", name.removeprefix("qsee_")))
             elif name in QUALITY_TABLES:
                 self.assertEqual((source.task_name, source.name), QUALITY_TABLES[name])
@@ -248,6 +254,29 @@ class CompositeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "qsee_cohort_percentiles"):
                 build(qsee_cohort_percentiles=value)
 
+    def test_orange_report_uses_the_fit_both_interpretations_and_quality_plot(self):
+        with patch("gwflow_oncoanalyzer.task.orange", wraps=gwflow_hmftools_orange.orange) as report:
+            build()
+        report.assert_called_once()
+        args = report.call_args.kwargs
+        self.assertEqual((args["tumor"], args["normal"]), ("Case-T", "Case-N"))
+        version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+        self.assertEqual(args["pipeline_version"], version)
+        self.assertEqual(args["resources"], RESOURCES["orange"])
+        self.assertEqual(args["image"], IMAGES["orange"])
+        for owner, keys in (
+            ("purple", ("purity", "purple_qc", "plot_circos", "somatic_vcf", "germline_vcf")),
+            ("linx", ("fusions", "driver_catalog", "svs")),
+            ("linx_germline", ("disruptions", "driver_catalog", "svs")),
+        ):
+            for key in keys:
+                output = args[owner][key]
+                self.assertEqual((output.task_name, output.name), (owner, key))
+        plots = args["linx_reportable_plots"]
+        self.assertEqual((plots.task_name, plots.name), ("linx_visualize", "reportable_plots"))
+        quality = args["qsee_report_png"]
+        self.assertEqual((quality.task_name, quality.name), ("qsee", "report_png"))
+
     def test_upstream_cram_and_index(self):
         with tempfile.TemporaryDirectory() as work:
             workflow = Workflow(working_dir=work)
@@ -325,10 +354,12 @@ class ParentTests(unittest.TestCase):
     def test_example_exposes_all_outputs(self):
         images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif", "SAGE_SIF": "/s.sif", "PAVE_SIF": "/v.sif",
                   "ESVEE_SIF": "/sv.sif", "LINX_SIF": "/l.sif", "BAMTOOLS_SIF": "/b.sif",
-                  "QSEE_SIF": "/q.sif"}
+                  "QSEE_SIF": "/q.sif", "ORANGE_SIF": "/o.sif"}
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
         self.assertEqual(set(workflow["analysis"].outputs), OUTPUTS)
+        for name in ORANGE:
+            self.assertEqual(workflow[name], workflow["analysis"].outputs[name])
         self.assertEqual(workflow["quality_report"], workflow["analysis"].outputs["qsee_report_pdf"])
         self.assertEqual(workflow["quality_tables"],
                          {name: workflow["analysis"].outputs[name] for name in QUALITY_TABLES})

@@ -1,6 +1,12 @@
 # gwflow-oncoanalyzer
 
-Analyze a matched tumor and normal Illumina whole-genome pair with gwflow.
+Generate an ORANGE report for a matched tumor and normal Illumina
+whole-genome pair on GRCh38. To try it, [run the simulated chromosome 21
+pair](#run-the-simulated-chromosome-21-pair) and open
+`results/oncoanalyzer__group_A/orange/tumour.orange.pdf` in the example
+directory. This workflow is for research use. Scientific concordance with
+upstream Oncoanalyser and clinical validity have not been established.
+
 REDUX processes each CRAM independently. COBALT and AMBER profile the resulting
 indexed BAMs. BAMTOOLS measures coverage separately for each sample.
 SAGE calls somatic and germline variants in parallel, and
@@ -15,10 +21,25 @@ Paired CRAMs → REDUX × 2 ┬─ BAMTOOLS × 2
                          ├─ SAGE germline → PAVE ───┼─ PURPLE ┬─ LINX somatic → plots
                          └─ ESVEE ──────────────────┘        └─ LINX germline
 REDUX + BAMTOOLS + COBALT + ESVEE + PURPLE → QSEE
+PURPLE + LINX (somatic, germline, plots) + QSEE → ORANGE
 ```
 
 For versions published before the December 2026 renumbering, see the
 [release migration table](docs/pre-1.0-migration.md).
+
+## Upgrading to v0.10.0
+
+Every pair now runs ORANGE 5.0.3. Access the report with `orange_pdf`,
+`orange_json`, and `orange_bundle`. The ZIP includes the original PDF,
+JSON, plots, and versions. All report inputs survive cleanup.
+
+**Breaking change.** Add an `orange` job budget. No new input files are
+required. This research-only report omits RNA and optional interpretation
+modules, so some sections will be unavailable. The simulated chromosome 21
+example uses test-only quality percentiles.
+
+This release uses `0.10.0=py_1`. The retired pre-migration `0.10.0=py_0`
+build corresponds to v0.7.2.
 
 ## Upgrading to v0.9.0
 
@@ -171,8 +192,8 @@ analysis = gwf.task(
                    "pave_somatic": budget, "pave_germline": budget, "esvee": budget,
                    "tumor_bamtools": budget, "normal_bamtools": budget,
                    "linx": budget, "linx_germline": budget, "linx_visualize": budget,
-                   "qsee": budget},
-        images={"qsee": "/shared/qsee.sif",
+                   "qsee": budget, "orange": budget},
+        images={"qsee": "/shared/qsee.sif", "orange": "/shared/orange.sif",
                 "bamtools": "/shared/bamtools.sif",
                 "redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
                 "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
@@ -181,6 +202,9 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+orange_pdf = analysis.outputs["orange_pdf"]
+orange_json = analysis.outputs["orange_json"]
+orange_bundle = analysis.outputs["orange_bundle"]
 quality_report = analysis.outputs["qsee_report_pdf"]
 tumor_summary = analysis.outputs["tumor_bamtools_summary"]
 normal_summary = analysis.outputs["normal_bamtools_summary"]
@@ -264,20 +288,36 @@ REDUX step omits the corresponding inputs. Use `qsee_status` for the
 quality checks, `qsee_vis_data` for the plot data, and `qsee_report_pdf`
 or `qsee_report_png` for the rendered report.
 
-Use a unique Workflow key for each pair. Provide all 16 job budgets in
+[ORANGE 5.0.3](https://github.com/MOMA-AUH/gwflow-hmftools-orange)
+uses the PURPLE fit and plots, both LINX interpretations, the reportable
+LINX plot archive, and the QSEE PNG. A sample with no reportable LINX
+events has an empty input ZIP. This version omits RNA, CHORD, CUPPA,
+LILAC, PEACH, virus interpretation, and mutational signatures. Expect
+unavailable sections and a warning about the missing CUPPA plot.
+
+| Output | File | Contents |
+| --- | --- | --- |
+| `orange_pdf` | `<tumor>.orange.pdf` | Research report |
+| `orange_json` | `<tumor>.orange.json` | Original ORANGE results |
+| `orange_bundle` | `<tumor>.orange.zip` | Both files, referenced plots, and versions |
+
+In the bundle, use `versions.json` for the workflow version. ORANGE can
+write the upstream label `OA_V3_0` to its JSON `pipelineVersion` field.
+Plot paths starting with `/plot/` refer to the bundle's `plot/` directory.
+
+Use a unique Workflow key for each pair. Provide all 17 job budgets in
 `resources` as shown above. The example budgets are for small test inputs.
 Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
-The REDUX, BAMTOOLS, COBALT, AMBER, SAGE, PAVE, ESVEE, PURPLE, LINX, and QSEE development builds need absolute
-local SIF paths. Omit individual overrides to use the corresponding
+Development builds need absolute local SIF paths for each tool. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
 ## Run the simulated chromosome 21 pair
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, `QSEE_SIF`, and `PURPLE_SIF` with absolute paths.
+`REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, `QSEE_SIF`, `ORANGE_SIF`, and `PURPLE_SIF` with absolute paths.
 Start local workers in the
 example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
@@ -302,12 +342,26 @@ gwflow config set backend local
 group=oncoanalyzer__group_A
 gwflow run "$group"
 gwflow wait "$group" --interval 2
+ls "results/$group/orange/"
+```
+
+Open `tumour.orange.pdf` in the listed directory. Both samples have low
+coverage in this simulated example. The report bundle includes the eight
+PURPLE plots and the QSEE quality plot.
+
+### Verify cleanup and selective reruns
+
+To repeat the installed test, continue in the same shell.
+
+```bash
 gwflow clean "$group"
 gwflow clean "$group" --delete
 gwflow run
 gwflow wait --interval 2
 cat results/check_ratios/windows.txt
 gwflow run
+gwflow run "$group/orange" --force
+gwflow wait "$group/orange" --interval 2
 gwflow run "$group/qsee" --force
 gwflow wait "$group/qsee" --interval 2
 gwflow run "$group/cobalt" --force
@@ -332,15 +386,19 @@ gwflow run "$group/normal_bamtools" --force
 gwflow wait "$group/normal_bamtools" --interval 2
 gwflow run "$group/qsee" --force
 gwflow wait "$group/qsee" --interval 2
+gwflow run "$group/orange" --force
+gwflow wait "$group/orange" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ls "results/$group/qsee/tumour.qsee.vis.report.pdf"
 ```
 
-Cleanup preserves the original inputs and all 83 exposed files. The first
+Cleanup preserves the original inputs and all 86 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
-The unchanged run submits no jobs. All QSEE inputs survive cleanup, so
-forcing QSEE reruns only the quality assessment.
+The unchanged run submits no jobs. The retained files are enough to
+regenerate ORANGE or QSEE after cleanup. Forcing ORANGE alone leaves
+its inputs untouched. After forcing QSEE, rerun ORANGE to include the
+new quality plot.
 Forcing COBALT after cleanup regenerates
 both alignments. Forcing COBALT again or forcing AMBER reuses them.
 Each profiler selection leaves the other branch and the parent check alone.
@@ -372,6 +430,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/49cdfb0b68a499b5d26f8789b926f5ceee9dfa5d) | `49cdfb0b68a4` | `hmftools-esvee=2.0.1=hdfd78af_2` |
 | [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/d6684d09a62116d6867be6038d9cb09996a71415) | `d6684d09a621` | `hmftools-linx=2.3.1=hdfd78af_1` |
 | [gwflow-hmftools-qsee](https://github.com/MOMA-AUH/gwflow-hmftools-qsee/tree/5549b93fca19915a40a13e6d338cbac454e29947) | `5549b93fca19` | `hmftools-qsee=1.0=hdfd78af_0` |
+| [gwflow-hmftools-orange](https://github.com/MOMA-AUH/gwflow-hmftools-orange/tree/b58dd1d3301561f418c700029d9d604b68e993c7) | `b58dd1d33015` | `hmftools-orange=5.0.3=hdfd78af_0` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/620017313bee9d3e3ccec1bb6136f142f7dcc69f) | `620017313bee` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
@@ -391,6 +450,7 @@ export PAVE_SIF="$scratch/pave/runtime.sif"
 export ESVEE_SIF="$scratch/esvee/runtime.sif"
 export LINX_SIF="$scratch/linx/runtime.sif"
 export QSEE_SIF="$scratch/qsee/runtime.sif"
+export ORANGE_SIF="$scratch/orange/runtime.sif"
 export PURPLE_SIF="$scratch/purple/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1
