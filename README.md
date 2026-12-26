@@ -5,11 +5,21 @@ REDUX processes each CRAM independently. COBALT and AMBER profile the resulting
 indexed BAMs for PURPLE. SAGE calls somatic and germline variants in parallel. PAVE annotates both sets. ESVEE calls structural variants.
 
 ```text
-Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER → PURPLE
-                         ├─ SAGE somatic  → PAVE → VCF + TBI
-                         ├─ SAGE germline → PAVE → VCF + TBI
-                         └─ ESVEE → structural VCFs + indexes
+Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER ─────────┐
+                         ├─ SAGE somatic  → PAVE ───┤
+                         ├─ SAGE germline → PAVE ───┼─ PURPLE → fit, calls, and drivers
+                         └─ ESVEE ──────────────────┘
 ```
+
+## Upgrading to v0.7.0
+
+PURPLE now uses the paired PAVE and ESVEE calls alongside AMBER and COBALT.
+Every workflow retains four additional indexed VCFs and the somatic and
+germline driver catalogs.
+
+**Breaking change.** Supply the HMF gene panel TSV as `driver_panel`.
+The workflow uses gwflow-hmftools-purple 0.2.0 and reuses the SAGE hotspots.
+Scientific concordance with upstream has not been evaluated.
 
 ## Upgrading to v0.6.0
 
@@ -66,6 +76,7 @@ analysis = gwf.task(
                              "data/somatic.vcf", "data/germline.vcf"),
         sage_pon="data/pon.tsv",
         bwa_image=None,  # Build a BWA-MEM index for this small fixture.
+        driver_panel="data/drivers.tsv",
         resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget,
                    "amber": budget, "purple": budget,
                    "sage_somatic": budget, "sage_germline": budget,
@@ -108,7 +119,12 @@ ratios and both sets of segments from COBALT. The purity table includes ploidy. 
 
 This implements the paired copy-number analysis with
 [PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
-PURPLE omits variant-assisted fitting, driver analysis, and charts.
+Every pair requires a GRCh38 HMF driver gene panel TSV as `driver_panel`.
+PURPLE consumes both AMBER and COBALT, both annotated PAVE call sets, and
+the somatic and germline ESVEE calls. It uses the two SAGE hotspot lists.
+Charts are disabled. The additional keys are `somatic_drivers`,
+`germline_drivers`, `somatic_vcf`, `germline_vcf`, `somatic_sv_vcf`,
+and `germline_sv_vcf`. For each VCF, replace `_vcf` with `_tbi` to get its index.
 
 Use a unique Workflow key for each pair. Provide all ten job budgets in `resources` as shown above. The example budgets are for small test inputs. Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
@@ -160,21 +176,25 @@ gwflow run "$group/amber" --force
 gwflow wait "$group/amber" --interval 2
 gwflow run "$group/purple" --force
 gwflow wait "$group/purple" --interval 2
+gwflow run "$group/purple" --force
+gwflow wait "$group/purple" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all 20 exposed files. The first
+Cleanup preserves the original inputs and all 30 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
 both alignments. Forcing COBALT again or forcing AMBER reuses them.
 Each profiler selection leaves the other branch and the parent check alone.
-Forcing PURPLE after refreshing both profiles reruns only the fit.
+The regenerated alignments invalidate both SAGE calls and their PAVE
+annotations, as well as ESVEE. Forcing PURPLE refreshes those five tasks
+and the fit. Forcing PURPLE again reruns only the fit.
 Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
 
-The Conda recipe pins build `0.1.0=py_0` of each dependency. CI builds the
+The Conda recipe pins `0.2.0=py_0` of gwflow-hmftools-purple and `0.1.0=py_0` of the other gwflow dependencies. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
 | Dependency | Commit | Tool in the dependency's image |
@@ -186,7 +206,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
 | [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/712158dee4f8640b6b1340d613f8738bcea23de2) | `712158dee4f8` | `hmftools-esvee=2.0.1=hdfd78af_2` |
-| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/704a3cebcf57d3c8ee6491323f58ec67041ffe71) | `704a3cebcf57` | `hmftools-purple=4.4=hdfd78af_1` |
+| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/eca3bd2fa2721bc467ef778e3b75060e663276cb) | `eca3bd2fa272` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
 conda-build, native Apptainer with local build privileges, and Samtools 1.25.
