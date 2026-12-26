@@ -5,6 +5,7 @@ from pathlib import Path
 from gwflow import CompositeTask, task_template
 from gwflow_genomics import BamSample, CramSample
 from gwflow_hmftools_amber import AmberReference, amber
+from gwflow_hmftools_bamtools import BamToolsReference, bamtools
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
 from gwflow_hmftools_esvee import EsveeReference, esvee
 from gwflow_hmftools_linx import LinxReference, linx, linx_germline, linx_visualize
@@ -62,7 +63,7 @@ def oncoanalyzer(
     bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
-    """Analyze paired CRAMs through variant calling, copy-number fitting, and LINX interpretation."""
+    """Compute alignment metrics and analyze small variants, copy number, and structural variants."""
     if not isinstance(tumor, CramSample) or not isinstance(normal, CramSample):
         raise TypeError("tumor and normal must each be a CramSample")
     if not isinstance(redux_reference, ReduxReference) or not isinstance(cobalt_reference, CobaltReference):
@@ -82,11 +83,13 @@ def oncoanalyzer(
     if bwa_image is not None and (not isinstance(bwa_image, (str, Path)) or not Path(bwa_image).name):
         raise ValueError("bwa_image must be a BWA-MEM reference index image path")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
-                "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize")
+                "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize",
+                "tumor_bamtools", "normal_bamtools")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
-    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx"), required=False)
+    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools"),
+                required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
             raise ValueError(f"images[{tool!r}] must be an absolute SIF path")
@@ -113,6 +116,18 @@ def oncoanalyzer(
 
     tumor_bam = process(tumor, "tumor_redux")
     normal_bam = process(normal, "normal_redux")
+    metrics_reference = BamToolsReference(
+        redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
+        purple_reference.gene_data, purple_reference.trans_exon_data, driver_panel,
+    )
+    for alias, sample in (("tumor_bamtools", tumor_bam), ("normal_bamtools", normal_bam)):
+        metrics = task.task(bamtools(
+            sample=sample, reference=metrics_reference,
+            resources=resources[alias], image=images.get("bamtools"),
+        ), alias=alias)
+        for key, output in metrics.outputs.items():
+            task.retain(f"{alias}_{key}", source=output)
+
     depth = task.task(cobalt(
         tumor=tumor_bam,
         normal=normal_bam,

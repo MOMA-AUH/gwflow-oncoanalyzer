@@ -23,6 +23,9 @@ ROOT = Path(__file__).resolve().parents[2]
 GWFLOW = Path(sys.prefix, "bin", "gwflow")
 GROUP = "oncoanalyzer__group_A"
 REDUX = (f"{GROUP}/tumor_redux", f"{GROUP}/normal_redux")
+BAMTOOLS = (f"{GROUP}/tumor_bamtools", f"{GROUP}/normal_bamtools")
+METRICS = ("summary", "coverage", "flag_counts", "frag_length", "partition_stats",
+           "gene_coverage", "exon_coverage")
 COBALT = f"{GROUP}/cobalt"
 AMBER = f"{GROUP}/amber"
 PAVE = (f"{GROUP}/pave_somatic", f"{GROUP}/pave_germline")
@@ -53,7 +56,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, CHECK}, attempts
     return attempts
 
 
@@ -121,9 +124,29 @@ def check_purple(directory):
     return len(segments)
 
 
+def check_metrics(results):
+    paths = []
+    for task, sample, reads in zip(BAMTOOLS, ("tumour", "normal"), (535442, 533472), strict=True):
+        files = {key: results / task / f"{sample}.bam_metric.{key}.tsv" for key in METRICS}
+        assert all(path.stat().st_size for path in files.values())
+        with files["summary"].open() as stream:
+            summary, = csv.DictReader(stream, delimiter="\t")
+        assert int(summary["TotalReads"]) == reads, (sample, summary)
+        assert files["flag_counts"].read_text().startswith(f"{reads} + 0 in total")
+        for key in ("gene_coverage", "exon_coverage"):
+            with files[key].open() as stream:
+                row, = csv.DictReader(stream, delimiter="\t")
+            assert (row["GeneName"], row["Chromosome"]) == ("TEST21", "chr21")
+            if key == "exon_coverage":
+                assert int(row["MedianDepth"]) > 0
+        paths.extend(files.values())
+    return paths
+
+
 def exercise(work):
     analysis = runpy.run_path(str(work / "workflow.py"))["analysis"]
     assert set(analysis.outputs) == {
+        *(f"{role}_bamtools_{key}" for role in ("tumor", "normal") for key in METRICS),
         "read_depth_ratios", "b_allele_frequencies", "purity",
         "pave_somatic_vcf", "pave_somatic_tbi", "pave_germline_vcf", "pave_germline_tbi",
         "somatic_drivers", "germline_drivers", "somatic_vcf", "somatic_tbi",
@@ -173,7 +196,8 @@ def exercise(work):
     for name in ("ensembl_protein_features.csv", "ensembl_trans_splice_data.csv", "fusions.csv"):
         source = work / "data" / name
         inputs[source] = digest(source)
-    first = run(41, GROUP)
+    first = run(47, GROUP)
+    metrics = check_metrics(results)
     plot_archive = results / PLOTS / "tumour.linx.reportable.zip"
     with ZipFile(plot_archive) as archive:
         # The simulated pair has no reportable clusters.
@@ -213,11 +237,11 @@ def exercise(work):
             assert header.strip().split("\t")[-2:] == samples
         with gzip.open(index, "rb") as stream:
             assert stream.read(4) == b"TBI\x01"
-    assert all(first[name] for name in (*REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, GROUP))
+    assert all(first[name] for name in (*REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
-    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports]}
+    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics]}
     before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
@@ -270,7 +294,19 @@ def exercise(work):
     with ZipFile(plot_archive) as archive:
         assert not archive.namelist()
     assert all(report.stat().st_size for report in reports)
-    return {"plot_force": plotted, "linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
+    assert all(digest(path) == protected[path] for path in metrics)
+    previous = plotted
+    forced = {}
+    for task in BAMTOOLS:
+        # Partition timing can change in a newly generated report.
+        other = {p: digest(p) for p in metrics if p.parent != results / task}
+        current = run(3, task, force=True)
+        assert changed(previous, current) == {task}
+        assert all(digest(path) == value for path, value in other.items())
+        check_metrics(results)
+        forced[task] = current
+        previous = current
+    return {"bamtools_force": forced, "plot_force": plotted, "linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
             "purple_segments": segments, "purple_force": refitted, "purple_repeat": repeated_fit,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
             "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
@@ -287,7 +323,7 @@ def setup(work):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
-        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF")
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "BAMTOOLS_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF")
                          if name in os.environ},
     }
 
