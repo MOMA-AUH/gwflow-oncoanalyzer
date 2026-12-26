@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import time
+from zipfile import ZipFile
 from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
@@ -28,6 +29,7 @@ PAVE = (f"{GROUP}/pave_somatic", f"{GROUP}/pave_germline")
 ESVEE = f"{GROUP}/esvee"
 LINX = f"{GROUP}/linx"
 LINX_GERMLINE = f"{GROUP}/linx_germline"
+PLOTS = f"{GROUP}/linx_visualize"
 SAGE = (f"{GROUP}/sage_somatic", f"{GROUP}/sage_germline")
 PURPLE = f"{GROUP}/purple"
 CHECK = "check_ratios"
@@ -51,7 +53,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, CHECK}, attempts
     return attempts
 
 
@@ -128,7 +130,9 @@ def exercise(work):
         "germline_vcf", "germline_tbi", "somatic_sv_vcf", "somatic_sv_tbi",
         "germline_sv_vcf", "germline_sv_tbi",
         "linx_svs", "linx_clusters", "linx_links", "linx_breakends", "linx_fusions",
-        "linx_drivers", "linx_driver_catalog",
+        "linx_drivers", "linx_driver_catalog", "purple_segments", "linx_reportable_plots",
+        "linx_vis_sv_data", "linx_vis_gene_exon", "linx_vis_segments", "linx_vis_fusion",
+        "linx_vis_protein_domain", "linx_vis_copy_number",
         "linx_germline_svs", "linx_germline_clusters", "linx_germline_links",
         "linx_germline_breakends", "linx_germline_disruptions", "linx_germline_driver_catalog",
         "esvee_somatic_vcf", "esvee_somatic_tbi", "esvee_germline_vcf", "esvee_germline_tbi",
@@ -146,7 +150,7 @@ def exercise(work):
     internal.extend(results / COBALT / f"{sample}.cobalt.ratio.pcf" for sample in ("tumour", "normal"))
     purple = [results / PURPLE / f"tumour.purple.{suffix}"
               for suffix in ("purity.tsv", "cnv.somatic.tsv", "cnv.gene.tsv", "qc",
-                             "chromosome_arm.tsv", "germline_amp_del.tsv")]
+                             "chromosome_arm.tsv", "germline_amp_del.tsv", "segment.tsv")]
     purple.extend(results / PURPLE / "plot" / f"tumour.{suffix}.png" for suffix in PURPLE_PLOTS)
     for mode in ("somatic", "germline"):
         purple.append(results / PURPLE / f"tumour.purple.driver.catalog.{mode}.tsv")
@@ -169,11 +173,18 @@ def exercise(work):
     for name in ("ensembl_protein_features.csv", "ensembl_trans_splice_data.csv", "fusions.csv"):
         source = work / "data" / name
         inputs[source] = digest(source)
-    first = run(38, GROUP)
-    reports = []
+    first = run(41, GROUP)
+    plot_archive = results / PLOTS / "tumour.linx.reportable.zip"
+    with ZipFile(plot_archive) as archive:
+        # The simulated pair has no reportable clusters.
+        assert not archive.namelist()
+    reports = [plot_archive]
     for suffix, column in (("fusion", "fivePrimeBreakendId"), ("breakend", "svId"),
                            ("svs", "vcfIdStart"), ("clusters", "clusterId"),
-                           ("links", "chainId"), ("drivers", "eventType"), ("driver.catalog", "gene")):
+                           ("links", "chainId"), ("drivers", "eventType"), ("driver.catalog", "gene"),
+                           ("vis_copy_number", "CopyNumber"), ("vis_gene_exon", "Gene"),
+                           ("vis_fusion", "Reportable"), ("vis_protein_domain", "Info"),
+                           ("vis_segments", "ClusterId"), ("vis_sv_data", "SvId")):
         report = results / LINX / f"tumour.linx.{suffix}.tsv"
         with report.open() as stream:
             assert column in stream.readline().strip().split("\t"), report
@@ -202,7 +213,7 @@ def exercise(work):
             assert header.strip().split("\t")[-2:] == samples
         with gzip.open(index, "rb") as stream:
             assert stream.read(4) == b"TBI\x01"
-    assert all(first[name] for name in (*REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, GROUP))
+    assert all(first[name] for name in (*REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
@@ -254,8 +265,12 @@ def exercise(work):
     assert changed(repeated_fit, interpreted) == {LINX}
     germline = run(3, LINX_GERMLINE, force=True)
     assert changed(interpreted, germline) == {LINX_GERMLINE}
+    plotted = run(3, PLOTS, force=True)
+    assert changed(germline, plotted) == {PLOTS}
+    with ZipFile(plot_archive) as archive:
+        assert not archive.namelist()
     assert all(report.stat().st_size for report in reports)
-    return {"linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
+    return {"plot_force": plotted, "linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
             "purple_segments": segments, "purple_force": refitted, "purple_repeat": repeated_fit,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
             "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
