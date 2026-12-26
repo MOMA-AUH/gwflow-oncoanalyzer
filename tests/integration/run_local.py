@@ -214,12 +214,14 @@ def exercise(work):
     assert all(path.is_file() for path in alignments) and ratios.is_file()
     assert all(digest(path) == value for path, value in inputs.items())
     assert all(digest(path) == protected[path] for path in purple)
+    # Regenerating both alignments invalidated the calls used by PURPLE.
     refitted = run(18, PURPLE, force=True)
     assert changed(refreshed, refitted) == {*SAGE, *PAVE, ESVEE, PURPLE}
     assert check_purple(results / PURPLE) == segments
     repeated_fit = run(3, PURPLE, force=True)
     assert changed(refitted, repeated_fit) == {PURPLE}
     assert check_purple(results / PURPLE) == segments
+    assert all(digest(path) == protected[path] for path in reports)
     interpreted = run(3, LINX, force=True)
     assert changed(repeated_fit, interpreted) == {LINX}
     assert all(report.stat().st_size for report in reports)
