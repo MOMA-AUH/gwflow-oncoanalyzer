@@ -7,7 +7,7 @@ from gwflow_genomics import BamSample, CramSample
 from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
 from gwflow_hmftools_esvee import EsveeReference, esvee
-from gwflow_hmftools_linx import LinxReference, linx
+from gwflow_hmftools_linx import LinxReference, linx, linx_germline
 from gwflow_hmftools_pave import PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple
 from gwflow_hmftools_redux import ReduxReference, redux
@@ -62,7 +62,7 @@ def oncoanalyzer(
     bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
-    """Analyze paired CRAMs through variant calling, copy-number fitting, and somatic LINX."""
+    """Analyze paired CRAMs through variant calling, copy-number fitting, and LINX interpretation."""
     if not isinstance(tumor, CramSample) or not isinstance(normal, CramSample):
         raise TypeError("tumor and normal must each be a CramSample")
     if not isinstance(redux_reference, ReduxReference) or not isinstance(cobalt_reference, CobaltReference):
@@ -82,7 +82,7 @@ def oncoanalyzer(
     if bwa_image is not None and (not isinstance(bwa_image, (str, Path)) or not Path(bwa_image).name):
         raise ValueError("bwa_image must be a BWA-MEM reference index image path")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
-                "pave_somatic", "pave_germline", "esvee", "linx")
+                "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
@@ -190,19 +190,22 @@ def oncoanalyzer(
     for name, output in fit.outputs.items():
         task.retain(name, source=output)
 
-    interpretation = task.task(linx(
-        tumor=tumor.sample_name,
-        purple=fit.outputs,
-        reference=LinxReference(
-            gene_data=purple_reference.gene_data,
-            trans_exon_data=purple_reference.trans_exon_data,
-            protein_features=linx_annotations.protein_features,
-            trans_splice_data=linx_annotations.trans_splice_data,
-            driver_panel=driver_panel,
-            known_fusions=linx_annotations.known_fusions,
-        ),
-        resources=resources["linx"], image=images.get("linx"),
-    ))
-    for name, output in interpretation.outputs.items():
-        task.retain(f"linx_{name}", source=output)
+    annotations = LinxReference(
+        gene_data=purple_reference.gene_data,
+        trans_exon_data=purple_reference.trans_exon_data,
+        protein_features=linx_annotations.protein_features,
+        trans_splice_data=linx_annotations.trans_splice_data,
+        driver_panel=driver_panel,
+        known_fusions=linx_annotations.known_fusions,
+    )
+    for name, annotate in (("linx", linx), ("linx_germline", linx_germline)):
+        interpretation = task.task(annotate(
+            tumor=tumor.sample_name,
+            purple=fit.outputs,
+            reference=annotations,
+            resources=resources[name],
+            image=images.get("linx"),
+        ))
+        for key, output in interpretation.outputs.items():
+            task.retain(f"{name}_{key}", source=output)
     return task

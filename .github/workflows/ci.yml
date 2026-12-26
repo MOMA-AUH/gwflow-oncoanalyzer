@@ -69,7 +69,7 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-linx
-          ref: 66223499baa8aa00dc8cdbd60a527cf3ad3b2900
+          ref: 768ff9323271f4bf902418bd2384003c3852cc50
           path: .ci/gwflow-hmftools-linx
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
