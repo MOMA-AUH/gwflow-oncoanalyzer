@@ -76,6 +76,10 @@ def check_frequencies(table):
     return len(rows)
 
 
+PURPLE_PLOTS = ("circos", "input", "copynumber", "map", "purity.range",
+                "somatic.clonality", "somatic.rainfall", "somatic")
+
+
 def check_purple(directory):
     def rows(suffix):
         with (directory / f"tumour.purple.{suffix}").open() as stream:
@@ -102,6 +106,15 @@ def check_purple(directory):
             assert any(line.startswith("#CHROM") for line in stream)
         with gzip.open(str(path) + ".tbi", "rb") as stream:
             assert stream.read(4) == b"TBI\x01"
+    assert any(row["chromosome"] == "21" and row["arm"] == "Q" for row in rows("chromosome_arm.tsv"))
+    with (directory / "tumour.purple.germline_amp_del.tsv").open() as stream:
+        assert {"gene", "germlineStatus", "reportedStatus"} <= set(stream.readline().split())
+    for suffix in PURPLE_PLOTS:
+        path = directory / "plot" / f"tumour.{suffix}.png"
+        with path.open("rb") as stream:
+            assert stream.read(8) == b"\x89PNG\r\n\x1a\n", path
+            assert stream.read(8).endswith(b"IHDR"), path
+            assert all(int.from_bytes(stream.read(4), "big") > 0 for _ in range(2)), path
     return len(segments)
 
 
@@ -119,6 +132,9 @@ def exercise(work):
         "esvee_unfiltered_vcf", "esvee_unfiltered_tbi",
         "sage_somatic_vcf", "sage_somatic_tbi", "sage_germline_vcf", "sage_germline_tbi",
         "somatic_copy_numbers", "gene_copy_numbers", "purple_qc",
+        "chromosome_arm_copy_numbers", "germline_amp_del", "plot_circos", "plot_input",
+        "plot_copy_number", "plot_minor_allele", "plot_purity_range", "plot_clonality",
+        "plot_rainfall", "plot_variant_copy_number",
     }
     results = work / "results"
     ratios = results / COBALT / "tumour.cobalt.ratio.tsv.gz"
@@ -126,7 +142,9 @@ def exercise(work):
     internal = [results / AMBER / f"tumour.amber.{suffix}" for suffix in ("qc", "baf.pcf")]
     internal.extend(results / COBALT / f"{sample}.cobalt.ratio.pcf" for sample in ("tumour", "normal"))
     purple = [results / PURPLE / f"tumour.purple.{suffix}"
-              for suffix in ("purity.tsv", "cnv.somatic.tsv", "cnv.gene.tsv", "qc")]
+              for suffix in ("purity.tsv", "cnv.somatic.tsv", "cnv.gene.tsv", "qc",
+                             "chromosome_arm.tsv", "germline_amp_del.tsv")]
+    purple.extend(results / PURPLE / "plot" / f"tumour.{suffix}.png" for suffix in PURPLE_PLOTS)
     for mode in ("somatic", "germline"):
         purple.append(results / PURPLE / f"tumour.purple.driver.catalog.{mode}.tsv")
     for kind in ("somatic", "germline", "sv", "sv.germline"):

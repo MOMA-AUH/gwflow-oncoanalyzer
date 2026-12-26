@@ -13,6 +13,14 @@ Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER ─────────┐
                          └─ ESVEE ──────────────────┘
 ```
 
+## Upgrading to v0.7.1
+
+Every pair now retains two more PURPLE tables and eight PNG plots for ORANGE.
+Use `chromosome_arm_copy_numbers`, `germline_amp_del`, and `plot_circos` to
+access the tables and the final circos plot. The workflow now exposes 47
+files. Existing calls need no changes. Allow extra runtime and storage for
+the plots. This version prepares inputs for a later ORANGE report.
+
 ## Upgrading to v0.7.0
 
 Every pair now runs LINX 2.3.1 after PURPLE. The workflow retains seven
@@ -115,6 +123,7 @@ analysis = gwf.task(
 ratios = analysis.outputs["read_depth_ratios"]
 frequencies = analysis.outputs["b_allele_frequencies"]
 fit = analysis.outputs["purity"]
+circos = analysis.outputs["plot_circos"]
 segments = analysis.outputs["somatic_copy_numbers"]
 genes = analysis.outputs["gene_copy_numbers"]
 qc = analysis.outputs["purple_qc"]
@@ -148,7 +157,12 @@ This implements the paired copy-number analysis with
 Every pair requires a GRCh38 HMF driver gene panel TSV as `driver_panel`.
 PURPLE consumes both AMBER and COBALT, both annotated PAVE call sets, and
 the somatic and germline ESVEE calls. It uses the two SAGE hotspot lists.
-Charts are disabled. The additional keys are `somatic_drivers`,
+PURPLE also exposes `chromosome_arm_copy_numbers`, `germline_amp_del`, and
+eight plots for ORANGE. The plot keys are `plot_circos`, `plot_input`,
+`plot_copy_number`, `plot_minor_allele`, `plot_purity_range`, `plot_clonality`,
+`plot_rainfall`, and `plot_variant_copy_number`.
+
+The additional variant keys are `somatic_drivers`,
 `germline_drivers`, `somatic_vcf`, `germline_vcf`, `somatic_sv_vcf`,
 and `germline_sv_vcf`. For each VCF, replace `_vcf` with `_tbi` to get its index.
 
@@ -218,7 +232,7 @@ gwflow wait "$group/linx" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all 37 exposed files. The first
+Cleanup preserves the original inputs and all 47 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
@@ -232,7 +246,7 @@ again to refresh the parent.
 
 ## Build and test a checkout
 
-The Conda recipe pins `0.1.1=py_0` of gwflow-hmftools-purple and `0.1.0=py_0` of the other gwflow dependencies. CI builds the
+The Conda recipe pins `0.1.2=py_0` of gwflow-hmftools-purple and `0.1.0=py_0` of the other gwflow dependencies. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
 | Dependency | Commit | Tool in the dependency's image |
@@ -245,7 +259,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
 | [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/712158dee4f8640b6b1340d613f8738bcea23de2) | `712158dee4f8` | `hmftools-esvee=2.0.1=hdfd78af_2` |
 | [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/66223499baa8aa00dc8cdbd60a527cf3ad3b2900) | `66223499baa8` | `hmftools-linx=2.3.1=hdfd78af_1` |
-| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/5ec1884ec2ea3447aab420c800d5c05d3cad6348) | `5ec1884ec2ea` | `hmftools-purple=4.4=hdfd78af_1` |
+| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/bdf77cc105fe2a20a54336a317bf417311be2884) | `bdf77cc105fe` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
 conda-build, native Apptainer with local build privileges, and Samtools 1.25.
