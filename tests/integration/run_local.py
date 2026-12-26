@@ -143,11 +143,30 @@ def check_metrics(results):
     return paths
 
 
+def check_quality_tables(results):
+    duplicates = results / REDUX[0] / "tumour.redux.duplicate_freq.tsv"
+    with duplicates.open() as stream:
+        counts = list(csv.DictReader(stream, delimiter="\t"))
+    assert any(int(row["DuplicateReadCount"]) == 1 and int(row["Frequency"]) > 0 for row in counts)
+    medians = [results / COBALT / f"{name}.cobalt.gc.median.tsv" for name in ("tumour", "normal")]
+    for path in medians:
+        with path.open() as stream:
+            assert stream.readline().strip() == "#sampleMean\tsampleMedian"
+            assert all(float(value) > 0 for value in stream.readline().split())
+            assert stream.readline().strip() == "#gcBucket\tmedian"
+    discordant = results / ESVEE / "tumour.esvee.prep.disc_stats.tsv"
+    with discordant.open() as stream:
+        row, = csv.DictReader(stream, delimiter="\t")
+    assert int(row["TotalReads"]) > 0 and int(row["Translocation"]) == 0
+    return [duplicates, *medians, discordant]
+
+
 def exercise(work):
     analysis = runpy.run_path(str(work / "workflow.py"))["analysis"]
     assert set(analysis.outputs) == {
         *(f"{role}_bamtools_{key}" for role in ("tumor", "normal") for key in METRICS),
         "read_depth_ratios", "b_allele_frequencies", "purity",
+        "tumor_redux_duplicate_frequency", "tumor_gc_medians", "normal_gc_medians", "esvee_discordant_stats",
         "pave_somatic_vcf", "pave_somatic_tbi", "pave_germline_vcf", "pave_germline_tbi",
         "somatic_drivers", "germline_drivers", "somatic_vcf", "somatic_tbi",
         "germline_vcf", "germline_tbi", "somatic_sv_vcf", "somatic_sv_tbi",
@@ -198,6 +217,7 @@ def exercise(work):
         inputs[source] = digest(source)
     first = run(47, GROUP)
     metrics = check_metrics(results)
+    quality_tables = check_quality_tables(results)
     plot_archive = results / PLOTS / "tumour.linx.reportable.zip"
     with ZipFile(plot_archive) as archive:
         # The simulated pair has no reportable clusters.
@@ -241,7 +261,7 @@ def exercise(work):
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
-    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics]}
+    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics, *quality_tables]}
     before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
@@ -306,6 +326,7 @@ def exercise(work):
         check_metrics(results)
         forced[task] = current
         previous = current
+    check_quality_tables(results)
     return {"bamtools_force": forced, "plot_force": plotted, "linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
             "purple_segments": segments, "purple_force": refitted, "purple_repeat": repeated_fit,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],

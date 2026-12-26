@@ -19,6 +19,14 @@ Paired CRAMs → REDUX × 2 ┬─ BAMTOOLS × 2
 For versions published before the December 2026 renumbering, see the
 [release migration table](docs/pre-1.0-migration.md).
 
+## Upgrading to v0.8.1
+
+Use four more tables after cleanup. The workflow retains
+`tumor_redux_duplicate_frequency`, `tumor_gc_medians`, `normal_gc_medians`,
+and `esvee_discordant_stats` for paired quality assessment. The ESVEE
+wrapper now uses v0.1.1. Existing calls, job budgets, and analysis
+applications are unchanged.
+
 ## Upgrading to v0.8.0
 
 Every pair now runs HMF BamMetrics 1.6.1 on both REDUX alignments.
@@ -170,6 +178,7 @@ germline = analysis.outputs["sage_germline_vcf"], analysis.outputs["sage_germlin
 annotated = analysis.outputs["pave_somatic_vcf"], analysis.outputs["pave_somatic_tbi"]
 inherited = analysis.outputs["pave_germline_vcf"], analysis.outputs["pave_germline_tbi"]
 structural = analysis.outputs["esvee_somatic_vcf"], analysis.outputs["esvee_somatic_tbi"]
+discordant = analysis.outputs["esvee_discordant_stats"]
 fusions = analysis.outputs["linx_fusions"]
 drivers = analysis.outputs["linx_driver_catalog"]
 plots = analysis.outputs["linx_reportable_plots"]
@@ -294,7 +303,7 @@ gwflow wait "$group/normal_bamtools" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all 75 exposed files. The first
+Cleanup preserves the original inputs and all 79 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
@@ -312,7 +321,8 @@ Run the full Workflow again to refresh the parent.
 ## Build and test a checkout
 
 The recipe pins gwflow-hmftools-purple `0.1.3=py_0`, gwflow-hmftools-linx
-`0.1.2=py_0`, and the other gwflow extension packages at `0.1.0=py_0`. CI builds the
+`0.1.2=py_0`, gwflow-hmftools-esvee `0.1.1=py_0`, and the remaining extensions
+at `0.1.0=py_0`. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
 | Dependency | Commit | Tool in the dependency's image |
@@ -324,7 +334,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
 | [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
-| [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/712158dee4f8640b6b1340d613f8738bcea23de2) | `712158dee4f8` | `hmftools-esvee=2.0.1=hdfd78af_2` |
+| [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/49cdfb0b68a499b5d26f8789b926f5ceee9dfa5d) | `49cdfb0b68a4` | `hmftools-esvee=2.0.1=hdfd78af_2` |
 | [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/d6684d09a62116d6867be6038d9cb09996a71415) | `d6684d09a621` | `hmftools-linx=2.3.1=hdfd78af_1` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/620017313bee9d3e3ccec1bb6136f142f7dcc69f) | `620017313bee` | `hmftools-purple=4.4=hdfd78af_1` |
 

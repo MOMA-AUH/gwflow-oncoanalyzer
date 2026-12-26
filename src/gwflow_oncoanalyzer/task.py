@@ -112,10 +112,12 @@ def oncoanalyzer(
                   image=images.get("redux")),
             alias=alias,
         )
-        return BamSample(sample.sample_name, child.outputs["bam"], child.outputs["bai"])
+        bam = BamSample(sample.sample_name, child.outputs["bam"], child.outputs["bai"])
+        return bam, child.outputs["duplicate_frequency"]
 
-    tumor_bam = process(tumor, "tumor_redux")
-    normal_bam = process(normal, "normal_redux")
+    tumor_bam, duplicate_frequency = process(tumor, "tumor_redux")
+    normal_bam, _ = process(normal, "normal_redux")
+    task.retain("tumor_redux_duplicate_frequency", source=duplicate_frequency)
     metrics_reference = BamToolsReference(
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
         purple_reference.gene_data, purple_reference.trans_exon_data, driver_panel,
@@ -135,7 +137,8 @@ def oncoanalyzer(
         resources=resources["cobalt"],
         image=images.get("cobalt"),
     ))
-    task.retain("read_depth_ratios", source=depth.outputs["read_depth_ratios"])
+    for key in ("read_depth_ratios", "tumor_gc_medians", "normal_gc_medians"):
+        task.retain(key, source=depth.outputs[key])
 
     frequencies = task.task(amber(
         tumor=tumor_bam,
