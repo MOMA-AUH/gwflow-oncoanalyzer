@@ -33,6 +33,9 @@ OUTPUTS.update(STRUCTURAL)
 REPORTS = {"linx_svs", "linx_clusters", "linx_links", "linx_breakends", "linx_fusions",
            "linx_drivers", "linx_driver_catalog"}
 OUTPUTS.update(REPORTS)
+OUTPUTS.update({"chromosome_arm_copy_numbers", "germline_amp_del", "plot_circos", "plot_input",
+                "plot_copy_number", "plot_minor_allele", "plot_purity_range", "plot_clonality",
+                "plot_rainfall", "plot_variant_copy_number"})
 OUTPUTS.update({"somatic_drivers", "germline_drivers"})
 OUTPUTS.update(f"{kind}_{ext}" for kind in ("somatic", "germline", "somatic_sv", "germline_sv")
                for ext in ("vcf", "tbi"))
