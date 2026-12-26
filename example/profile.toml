@@ -8,6 +8,16 @@ cores = 2
 memory = "4g"
 walltime = "00:20:00"
 
+[resources.tumor_bamtools]
+cores = 2
+memory = "3g"
+walltime = "00:20:00"
+
+[resources.normal_bamtools]
+cores = 2
+memory = "3g"
+walltime = "00:20:00"
+
 [resources.cobalt]
 cores = 2
 memory = "3g"

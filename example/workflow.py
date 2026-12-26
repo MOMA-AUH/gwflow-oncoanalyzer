@@ -22,7 +22,7 @@ def check_ratios(table):
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
 # All tools run. These variables only override their released images.
-images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx")
+images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools")
           if (key := f"{tool.upper()}_SIF") in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 analysis = gwf.task(
@@ -49,6 +49,8 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+tumor_summary = analysis.outputs["tumor_bamtools_summary"]
+normal_summary = analysis.outputs["normal_bamtools_summary"]
 plots = analysis.outputs["linx_reportable_plots"]
 disruptions = analysis.outputs["linx_germline_disruptions"]
 circos = analysis.outputs["plot_circos"]
