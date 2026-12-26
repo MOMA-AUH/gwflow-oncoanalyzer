@@ -49,6 +49,7 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+disruptions = analysis.outputs["linx_germline_disruptions"]
 circos = analysis.outputs["plot_circos"]
 chromosome_arms = analysis.outputs["chromosome_arm_copy_numbers"]
 germline_events = analysis.outputs["germline_amp_del"]

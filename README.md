@@ -4,14 +4,24 @@ Analyze a matched tumor and normal Illumina whole-genome pair with gwflow.
 REDUX processes each CRAM independently. COBALT and AMBER profile the resulting
 indexed BAMs. SAGE calls somatic and germline variants in parallel, and
 PAVE annotates both sets. ESVEE calls structural variants. PURPLE integrates
-the calls with the profiles, and LINX interprets somatic structural variants.
+the calls with the profiles, and LINX interprets somatic and germline
+structural variants.
 
 ```text
 Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER ─────────┐
                          ├─ SAGE somatic  → PAVE ───┤
-                         ├─ SAGE germline → PAVE ───┼─ PURPLE → LINX
+                         ├─ SAGE germline → PAVE ───┼─ PURPLE → LINX somatic + germline
                          └─ ESVEE ──────────────────┘
 ```
+
+## Upgrading to v0.10.0
+
+Every pair now runs germline LINX alongside somatic LINX. Six new tables
+include germline disruptions, breakends, and a driver catalog.
+
+**Breaking change.** Add a `linx_germline` job budget. Both tasks use the
+same LINX image. The workflow reuses the panel and annotation files and
+passes the indexed germline structural variants from PURPLE.
 
 ## Upgrading to v0.9.0
 
@@ -112,7 +122,7 @@ analysis = gwf.task(
                    "amber": budget, "purple": budget,
                    "sage_somatic": budget, "sage_germline": budget,
                    "pave_somatic": budget, "pave_germline": budget, "esvee": budget,
-                   "linx": budget},
+                   "linx": budget, "linx_germline": budget},
         images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
                 "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
                 "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
@@ -134,6 +144,7 @@ inherited = analysis.outputs["pave_germline_vcf"], analysis.outputs["pave_germli
 structural = analysis.outputs["esvee_somatic_vcf"], analysis.outputs["esvee_somatic_tbi"]
 fusions = analysis.outputs["linx_fusions"]
 drivers = analysis.outputs["linx_driver_catalog"]
+disruptions = analysis.outputs["linx_germline_disruptions"]
 ```
 
 Every pair requires an `esvee` job budget. ESVEE exposes `esvee_somatic_vcf`,
@@ -170,10 +181,14 @@ LINX requires `linx_annotations` with protein features and transcript splice
 positions from the matching HMF Ensembl cache and a GRCh38 known fusions
 CSV. It reuses the gene and transcript tables and the driver panel. Reports
 are `linx_svs`, `linx_clusters`, `linx_links`, `linx_breakends`, `linx_fusions`,
-`linx_drivers`, and `linx_driver_catalog`. This workflow omits germline LINX,
-visualization, and neoepitope reports.
+`linx_drivers`, and `linx_driver_catalog`. The germline task consumes PURPLE's
+germline SV VCF and index and shares the same driver panel and Ensembl
+cache. It exposes `linx_germline_svs`, `linx_germline_clusters`,
+`linx_germline_links`, `linx_germline_breakends`, `linx_germline_disruptions`,
+and `linx_germline_driver_catalog`. This workflow omits visualization and
+neoepitope reports.
 
-Use a unique Workflow key for each pair. Provide all 11 job budgets in
+Use a unique Workflow key for each pair. Provide all 12 job budgets in
 `resources` as shown above. The example budgets are for small test inputs.
 Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
@@ -229,10 +244,12 @@ gwflow run "$group/purple" --force
 gwflow wait "$group/purple" --interval 2
 gwflow run "$group/linx" --force
 gwflow wait "$group/linx" --interval 2
+gwflow run "$group/linx_germline" --force
+gwflow wait "$group/linx_germline" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all 47 exposed files. The first
+Cleanup preserves the original inputs and all 53 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
@@ -241,12 +258,13 @@ Each profiler selection leaves the other branch and the parent check alone.
 The regenerated alignments invalidate both SAGE calls and their PAVE
 annotations, as well as ESVEE. Forcing PURPLE refreshes those five tasks
 and the fit. Forcing PURPLE again reruns only the fit.
-Forcing LINX then reruns only the interpretation. Run the full Workflow
-again to refresh the parent.
+Forcing either LINX task then reruns only that interpretation.
+Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
 
-The Conda recipe pins `0.3.0=py_0` of gwflow-hmftools-purple and `0.1.0=py_0` of the other gwflow dependencies. CI builds the
+The recipe pins gwflow-hmftools-purple `0.3.0=py_0`, gwflow-hmftools-linx
+`0.2.0=py_0`, and the other gwflow extension packages at `0.1.0=py_0`. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
 | Dependency | Commit | Tool in the dependency's image |
@@ -258,7 +276,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
 | [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/712158dee4f8640b6b1340d613f8738bcea23de2) | `712158dee4f8` | `hmftools-esvee=2.0.1=hdfd78af_2` |
-| [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/66223499baa8aa00dc8cdbd60a527cf3ad3b2900) | `66223499baa8` | `hmftools-linx=2.3.1=hdfd78af_1` |
+| [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/c3a9f1c1940e99680bf6cada6bcf02dccd88b32d) | `c3a9f1c1940e` | `hmftools-linx=2.3.1=hdfd78af_1` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/beab4f83365e7e329dfc6b37842c5accec827c12) | `beab4f83365e` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
