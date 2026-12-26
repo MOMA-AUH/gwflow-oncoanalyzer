@@ -49,4 +49,7 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+circos = analysis.outputs["plot_circos"]
+chromosome_arms = analysis.outputs["chromosome_arm_copy_numbers"]
+germline_events = analysis.outputs["germline_amp_del"]
 gwf.task(check_ratios(analysis.outputs["read_depth_ratios"]))
