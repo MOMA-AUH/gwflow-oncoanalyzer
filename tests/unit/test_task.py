@@ -12,14 +12,17 @@ import gwflow_hmftools_cobalt
 import gwflow_hmftools_purple
 import gwflow_hmftools_redux
 from gwflow import CompositeTask, Task, Workflow, task_template
-from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, SagePanel, oncoanalyzer
+from gwflow_oncoanalyzer import (
+    CobaltReference, CramSample, LinxAnnotations, PurpleReference,
+    ReduxReference, SagePanel, oncoanalyzer,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
           "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
-          "esvee": "/shared/esvee.sif"}
+          "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
-JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee")
+JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx")
 OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
            "gene_copy_numbers", "purple_qc"}
 CALLS = {f"{tool}_{mode}_{kind}" for tool in ("sage", "pave") for mode in ("somatic", "germline") for kind in ("vcf", "tbi")}
@@ -27,6 +30,9 @@ OUTPUTS.update(CALLS)
 STRUCTURAL = {f"esvee_{mode}_{kind}" for mode in ("somatic", "germline", "unfiltered")
               for kind in ("vcf", "tbi")}
 OUTPUTS.update(STRUCTURAL)
+REPORTS = {"linx_svs", "linx_clusters", "linx_links", "linx_breakends", "linx_fusions",
+           "linx_drivers", "linx_driver_catalog"}
+OUTPUTS.update(REPORTS)
 OUTPUTS.update({"somatic_drivers", "germline_drivers"})
 OUTPUTS.update(f"{kind}_{ext}" for kind in ("somatic", "germline", "somatic_sv", "germline_sv")
                for ext in ("vcf", "tbi"))
@@ -44,6 +50,7 @@ def arguments():
         sage_panel=SagePanel("panel.bed", "high.bed", "somatic.vcf", "germline.vcf"),
         sage_pon="pon.tsv",
         driver_panel="drivers.tsv",
+        linx_annotations=LinxAnnotations("proteins.csv", "splice.csv", "fusions.csv"),
         resources=RESOURCES,
         images=IMAGES,
     )
@@ -65,7 +72,7 @@ def mapping():
 
 class CompositeTests(unittest.TestCase):
     def test_all_reference_arguments_are_required(self):
-        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference", "sage_panel", "sage_pon", "driver_panel"):
+        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference", "sage_panel", "sage_pon", "driver_panel", "linx_annotations"):
             args = arguments()
             del args[name]
             with self.subTest(name=name), self.assertRaisesRegex(TypeError, name):
@@ -120,11 +127,14 @@ class CompositeTests(unittest.TestCase):
         self.assertCountEqual(pair.inputs, ["T.cram", "T.crai", "N.cram", "N.crai",
                                             "ref.fa", "ref.fai", "ref.dict", "profile.cnp",
                                             Path("sites.vcf"), "cache/genes.csv", "cache/transcripts.csv",
-                                            "panel.bed", "high.bed", "somatic.vcf", "germline.vcf", "pon.tsv", "drivers.tsv"])
+                                            "panel.bed", "high.bed", "somatic.vcf", "germline.vcf", "pon.tsv", "drivers.tsv",
+                                            "proteins.csv", "splice.csv", "fusions.csv"])
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            if name in STRUCTURAL:
+            if name in REPORTS:
+                self.assertEqual((source.task_name, source.name), ("linx", name.removeprefix("linx_")))
+            elif name in STRUCTURAL:
                 self.assertEqual((source.task_name, source.name), ("esvee", name.removeprefix("esvee_")))
             elif name in CALLS:
                 self.assertEqual((source.task_name, source.name), tuple(name.rsplit("_", 1)))
@@ -197,6 +207,12 @@ class CompositeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "driver_panel"):
                 build(driver_panel=value)
 
+    def test_linx_requires_its_annotations(self):
+        with self.assertRaisesRegex(TypeError, "LinxAnnotations"):
+            build(linx_annotations=None)
+        with self.assertRaisesRegex(ValueError, "known_fusions"):
+            build(linx_annotations=LinxAnnotations("proteins.csv", "splice.csv", ""))
+
     def test_invalid_images(self):
         with self.assertRaisesRegex(TypeError, "images"):
             build(images=[])
@@ -228,7 +244,7 @@ class CompositeTests(unittest.TestCase):
 class ParentTests(unittest.TestCase):
     def test_example_exposes_all_outputs(self):
         images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif", "SAGE_SIF": "/s.sif", "PAVE_SIF": "/v.sif",
-                  "ESVEE_SIF": "/sv.sif"}
+                  "ESVEE_SIF": "/sv.sif", "LINX_SIF": "/l.sif"}
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
         self.assertEqual(set(workflow["analysis"].outputs), OUTPUTS)

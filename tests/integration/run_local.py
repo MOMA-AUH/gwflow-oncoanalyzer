@@ -26,6 +26,7 @@ COBALT = f"{GROUP}/cobalt"
 AMBER = f"{GROUP}/amber"
 PAVE = (f"{GROUP}/pave_somatic", f"{GROUP}/pave_germline")
 ESVEE = f"{GROUP}/esvee"
+LINX = f"{GROUP}/linx"
 SAGE = (f"{GROUP}/sage_somatic", f"{GROUP}/sage_germline")
 PURPLE = f"{GROUP}/purple"
 CHECK = "check_ratios"
@@ -49,7 +50,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, CHECK}, attempts
     return attempts
 
 
@@ -112,6 +113,8 @@ def exercise(work):
         "somatic_drivers", "germline_drivers", "somatic_vcf", "somatic_tbi",
         "germline_vcf", "germline_tbi", "somatic_sv_vcf", "somatic_sv_tbi",
         "germline_sv_vcf", "germline_sv_tbi",
+        "linx_svs", "linx_clusters", "linx_links", "linx_breakends", "linx_fusions",
+        "linx_drivers", "linx_driver_catalog",
         "esvee_somatic_vcf", "esvee_somatic_tbi", "esvee_germline_vcf", "esvee_germline_tbi",
         "esvee_unfiltered_vcf", "esvee_unfiltered_tbi",
         "sage_somatic_vcf", "sage_somatic_tbi", "sage_germline_vcf", "sage_germline_tbi",
@@ -142,7 +145,18 @@ def exercise(work):
     inputs.update({p: digest(p) for p in originals})
     inputs[work / "data/pon.tsv"] = digest(work / "data/pon.tsv")
     inputs[work / "data/drivers.tsv"] = digest(work / "data/drivers.tsv")
-    first = run(32, GROUP)
+    for name in ("ensembl_protein_features.csv", "ensembl_trans_splice_data.csv", "fusions.csv"):
+        source = work / "data" / name
+        inputs[source] = digest(source)
+    first = run(35, GROUP)
+    reports = []
+    for suffix, column in (("fusion", "fivePrimeBreakendId"), ("breakend", "svId"),
+                           ("svs", "vcfIdStart"), ("clusters", "clusterId"),
+                           ("links", "chainId"), ("drivers", "eventType"), ("driver.catalog", "gene")):
+        report = results / LINX / f"tumour.linx.{suffix}.tsv"
+        with report.open() as stream:
+            assert column in stream.readline().strip().split("\t"), report
+        reports.append(report)
     variants = []
     call_sets = [(job, *job.split("/")[-1].split("_")) for job in (*SAGE, *PAVE)]
     call_sets.extend((ESVEE, "esvee", kind) for kind in ("somatic", "germline", "unfiltered"))
@@ -160,11 +174,11 @@ def exercise(work):
             assert header.strip().split("\t")[-2:] == samples
         with gzip.open(index, "rb") as stream:
             assert stream.read(4) == b"TBI\x01"
-    assert all(first[name] for name in (*REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, GROUP))
+    assert all(first[name] for name in (*REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
-    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants]}
+    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports]}
     before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
@@ -200,14 +214,17 @@ def exercise(work):
     assert all(path.is_file() for path in alignments) and ratios.is_file()
     assert all(digest(path) == value for path, value in inputs.items())
     assert all(digest(path) == protected[path] for path in purple)
-    # Regenerating both alignments invalidated the calls used by PURPLE.
     refitted = run(18, PURPLE, force=True)
     assert changed(refreshed, refitted) == {*SAGE, *PAVE, ESVEE, PURPLE}
     assert check_purple(results / PURPLE) == segments
     repeated_fit = run(3, PURPLE, force=True)
     assert changed(refitted, repeated_fit) == {PURPLE}
     assert check_purple(results / PURPLE) == segments
-    return {"purple_repeat": repeated_fit, "outputs": sorted(analysis.outputs), "purple_segments": segments, "purple_force": refitted,
+    interpreted = run(3, LINX, force=True)
+    assert changed(repeated_fit, interpreted) == {LINX}
+    assert all(report.stat().st_size for report in reports)
+    return {"linx_force": interpreted, "outputs": sorted(analysis.outputs),
+            "purple_segments": segments, "purple_force": refitted, "purple_repeat": repeated_fit,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
             "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
             "initial": first, "after_cleanup": checked,
@@ -223,7 +240,7 @@ def setup(work):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
-        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "PURPLE_SIF")
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF")
                          if name in os.environ},
     }
 
