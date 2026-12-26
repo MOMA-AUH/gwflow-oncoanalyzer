@@ -10,9 +10,19 @@ structural variants.
 ```text
 Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER ─────────┐
                          ├─ SAGE somatic  → PAVE ───┤
-                         ├─ SAGE germline → PAVE ───┼─ PURPLE → LINX somatic + germline
-                         └─ ESVEE ──────────────────┘
+                         ├─ SAGE germline → PAVE ───┼─ PURPLE ┬─ LINX somatic → plots
+                         └─ ESVEE ──────────────────┘        └─ LINX germline
 ```
+
+## Upgrading to v0.7.3
+
+Get the reportable LINX plots from `linx_reportable_plots`. This ZIP contains
+the cluster PNGs for ORANGE. Samples without reportable events can produce
+a valid empty archive. The workflow also retains six visualization tables
+and the PURPLE segment table.
+
+**Breaking change.** Add a `linx_visualize` job budget. The task reuses the
+LINX image and the existing profile, annotation, and reference inputs.
 
 ## Upgrading to v0.7.2
 
@@ -122,7 +132,7 @@ analysis = gwf.task(
                    "amber": budget, "purple": budget,
                    "sage_somatic": budget, "sage_germline": budget,
                    "pave_somatic": budget, "pave_germline": budget, "esvee": budget,
-                   "linx": budget, "linx_germline": budget},
+                   "linx": budget, "linx_germline": budget, "linx_visualize": budget},
         images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
                 "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
                 "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
@@ -144,6 +154,7 @@ inherited = analysis.outputs["pave_germline_vcf"], analysis.outputs["pave_germli
 structural = analysis.outputs["esvee_somatic_vcf"], analysis.outputs["esvee_somatic_tbi"]
 fusions = analysis.outputs["linx_fusions"]
 drivers = analysis.outputs["linx_driver_catalog"]
+plots = analysis.outputs["linx_reportable_plots"]
 disruptions = analysis.outputs["linx_germline_disruptions"]
 ```
 
@@ -185,10 +196,13 @@ are `linx_svs`, `linx_clusters`, `linx_links`, `linx_breakends`, `linx_fusions`,
 germline SV VCF and index and shares the same driver panel and Ensembl
 cache. It exposes `linx_germline_svs`, `linx_germline_clusters`,
 `linx_germline_links`, `linx_germline_breakends`, `linx_germline_disruptions`,
-and `linx_germline_driver_catalog`. This workflow omits visualization and
-neoepitope reports.
+and `linx_germline_driver_catalog`. The visualizer uses six retained `linx_vis_*`
+tables, `purple_segments`, the somatic driver catalog, and the AMBER and
+COBALT profiles. The `linx_reportable_plots` ZIP contains the PNGs for
+ORANGE. It can be empty, as in this simulated example. The workflow
+omits nonreportable cluster plots and neoepitope reports.
 
-Use a unique Workflow key for each pair. Provide all 12 job budgets in
+Use a unique Workflow key for each pair. Provide all 13 job budgets in
 `resources` as shown above. The example budgets are for small test inputs.
 Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
@@ -246,10 +260,12 @@ gwflow run "$group/linx" --force
 gwflow wait "$group/linx" --interval 2
 gwflow run "$group/linx_germline" --force
 gwflow wait "$group/linx_germline" --interval 2
+gwflow run "$group/linx_visualize" --force
+gwflow wait "$group/linx_visualize" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all 53 exposed files. The first
+Cleanup preserves the original inputs and all 61 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
@@ -258,13 +274,14 @@ Each profiler selection leaves the other branch and the parent check alone.
 The regenerated alignments invalidate both SAGE calls and their PAVE
 annotations, as well as ESVEE. Forcing PURPLE refreshes those five tasks
 and the fit. Forcing PURPLE again reruns only the fit.
-Forcing either LINX task then reruns only that interpretation.
+Forcing either LINX annotation task reruns only that interpretation.
+Forcing the visualizer then rerenders only the reportable plots.
 Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
 
-The recipe pins gwflow-hmftools-purple `0.1.2=py_0`, gwflow-hmftools-linx
-`0.1.1=py_0`, and the other gwflow extension packages at `0.1.0=py_0`. CI builds the
+The recipe pins gwflow-hmftools-purple `0.1.3=py_0`, gwflow-hmftools-linx
+`0.1.2=py_0`, and the other gwflow extension packages at `0.1.0=py_0`. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
 | Dependency | Commit | Tool in the dependency's image |
@@ -276,8 +293,8 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
 | [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/712158dee4f8640b6b1340d613f8738bcea23de2) | `712158dee4f8` | `hmftools-esvee=2.0.1=hdfd78af_2` |
-| [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/768ff9323271f4bf902418bd2384003c3852cc50) | `768ff9323271` | `hmftools-linx=2.3.1=hdfd78af_1` |
-| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/bdf77cc105fe2a20a54336a317bf417311be2884) | `bdf77cc105fe` | `hmftools-purple=4.4=hdfd78af_1` |
+| [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/d6684d09a62116d6867be6038d9cb09996a71415) | `d6684d09a621` | `hmftools-linx=2.3.1=hdfd78af_1` |
+| [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/620017313bee9d3e3ccec1bb6136f142f7dcc69f) | `620017313bee` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
 conda-build, native Apptainer with local build privileges, and Samtools 1.25.

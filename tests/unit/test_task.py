@@ -22,7 +22,7 @@ IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
           "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
           "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
-JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline")
+JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize")
 OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
            "gene_copy_numbers", "purple_qc"}
 CALLS = {f"{tool}_{mode}_{kind}" for tool in ("sage", "pave") for mode in ("somatic", "germline") for kind in ("vcf", "tbi")}
@@ -34,7 +34,9 @@ REPORTS = {"linx_svs", "linx_clusters", "linx_links", "linx_breakends", "linx_fu
            "linx_drivers", "linx_driver_catalog"}
 GERMLINE_REPORTS = {"linx_germline_svs", "linx_germline_clusters", "linx_germline_links",
                     "linx_germline_breakends", "linx_germline_disruptions", "linx_germline_driver_catalog"}
-OUTPUTS.update(REPORTS | GERMLINE_REPORTS)
+REPORTS.update({"linx_vis_sv_data", "linx_vis_gene_exon", "linx_vis_segments", "linx_vis_fusion",
+                "linx_vis_protein_domain", "linx_vis_copy_number"})
+OUTPUTS.update(REPORTS | GERMLINE_REPORTS | {"purple_segments", "linx_reportable_plots"})
 OUTPUTS.update({"chromosome_arm_copy_numbers", "germline_amp_del", "plot_circos", "plot_input",
                 "plot_copy_number", "plot_minor_allele", "plot_purity_range", "plot_clonality",
                 "plot_rainfall", "plot_variant_copy_number"})
@@ -137,7 +139,9 @@ class CompositeTests(unittest.TestCase):
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            if name in GERMLINE_REPORTS:
+            if name == "linx_reportable_plots":
+                self.assertEqual((source.task_name, source.name), ("linx_visualize", "reportable_plots"))
+            elif name in GERMLINE_REPORTS:
                 self.assertEqual((source.task_name, source.name),
                                  ("linx_germline", name.removeprefix("linx_germline_")))
             elif name in REPORTS:
@@ -197,7 +201,7 @@ class CompositeTests(unittest.TestCase):
                 for tool, lookup in lookups.items():
                     expected = (images or {}).get(tool)
                     self.assertEqual([call.args[0] for call in lookup.call_args_list],
-                                     [expected] * (2 if tool in ("redux", "sage", "pave", "linx") else 1))
+                                     [expected] * ({"redux": 2, "sage": 2, "pave": 2, "linx": 3}.get(tool, 1)))
 
     def test_somatic_filter_requires_panel_of_normals(self):
         for value in (None, "", Path(".")):

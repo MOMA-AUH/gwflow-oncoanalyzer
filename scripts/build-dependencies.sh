@@ -9,8 +9,8 @@ build_dependency() {
     local package=$1
     bash "$sources/$package/scripts/build-package.sh" "$GWFLOW_LOCAL_CHANNEL/noarch"
     local version=0.1.0
-    if [[ $package == gwflow-hmftools-linx ]]; then version=0.1.1; fi
-    if [[ $package == gwflow-hmftools-purple ]]; then version=0.1.2; fi
+    if [[ $package == gwflow-hmftools-linx ]]; then version=0.1.2; fi
+    if [[ $package == gwflow-hmftools-purple ]]; then version=0.1.3; fi
     test -f "$GWFLOW_LOCAL_CHANNEL/noarch/$package-$version-py_0.conda"
 }
 build_dependency gwflow-genomics
