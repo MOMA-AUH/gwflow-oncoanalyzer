@@ -68,6 +68,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
+          repository: MOMA-AUH/gwflow-hmftools-linx
+          ref: 66223499baa8aa00dc8cdbd60a527cf3ad3b2900
+          path: .ci/gwflow-hmftools-linx
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
           repository: MOMA-AUH/gwflow-hmftools-esvee
           ref: 712158dee4f8640b6b1340d613f8738bcea23de2
           path: .ci/gwflow-hmftools-esvee
@@ -104,6 +111,7 @@ jobs:
             echo "SAGE_SIF=$RUNNER_TEMP/sage/runtime.sif"
             echo "PAVE_SIF=$RUNNER_TEMP/pave/runtime.sif"
             echo "ESVEE_SIF=$RUNNER_TEMP/esvee/runtime.sif"
+            echo "LINX_SIF=$RUNNER_TEMP/linx/runtime.sif"
             echo "PURPLE_SIF=$RUNNER_TEMP/purple/runtime.sif"
             echo "AMBER_SIF=$RUNNER_TEMP/amber/runtime.sif"
             echo "COBALT_SIF=$RUNNER_TEMP/cobalt/runtime.sif"

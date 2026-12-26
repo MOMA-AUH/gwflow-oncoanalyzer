@@ -2,14 +2,31 @@
 
 Analyze a matched tumor and normal Illumina whole-genome pair with gwflow.
 REDUX processes each CRAM independently. COBALT and AMBER profile the resulting
-indexed BAMs for PURPLE. SAGE calls somatic and germline variants in parallel. PAVE annotates both sets. ESVEE calls structural variants.
+indexed BAMs. SAGE calls somatic and germline variants in parallel, and
+PAVE annotates both sets. ESVEE calls structural variants. PURPLE integrates
+the calls with the profiles, and LINX interprets somatic structural variants.
 
 ```text
 Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER ─────────┐
                          ├─ SAGE somatic  → PAVE ───┤
-                         ├─ SAGE germline → PAVE ───┼─ PURPLE → fit, calls, and drivers
+                         ├─ SAGE germline → PAVE ───┼─ PURPLE → LINX
                          └─ ESVEE ──────────────────┘
 ```
+
+## Upgrading to v0.8.0
+
+Every pair now runs LINX 2.3.1 after PURPLE. The workflow retains seven
+additional reports covering somatic structural variants, gene fusions,
+and drivers.
+
+**Breaking change.** Add a `linx` job budget and supply `linx_annotations`
+as a `LinxAnnotations` object. Use the protein features and transcript splice
+tables from the same GRCh38 Ensembl cache as PURPLE, along with a matching
+known fusions CSV. LINX reuses the driver panel.
+
+This release covers somatic LINX only. The simulated example checks file
+handling and workflow behavior. Scientific concordance with the upstream
+workflow has not been evaluated.
 
 ## Upgrading to v0.7.0
 
@@ -60,7 +77,10 @@ Alignments and indexes can also be named upstream Task outputs.
 
 ```python
 from gwflow import Workflow
-from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, SagePanel, oncoanalyzer
+from gwflow_oncoanalyzer import (
+    CobaltReference, CramSample, LinxAnnotations, PurpleReference,
+    ReduxReference, SagePanel, oncoanalyzer,
+)
 
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 budget = {"cores": 2, "memory": "4g", "walltime": "00:20:00"}
@@ -77,14 +97,18 @@ analysis = gwf.task(
         sage_pon="data/pon.tsv",
         bwa_image=None,  # Build a BWA-MEM index for this small fixture.
         driver_panel="data/drivers.tsv",
+        linx_annotations=LinxAnnotations(
+            "data/ensembl_protein_features.csv", "data/ensembl_trans_splice_data.csv", "data/fusions.csv",
+        ),
         resources={"tumor_redux": budget, "normal_redux": budget, "cobalt": budget,
                    "amber": budget, "purple": budget,
                    "sage_somatic": budget, "sage_germline": budget,
-                   "pave_somatic": budget, "pave_germline": budget, "esvee": budget},
+                   "pave_somatic": budget, "pave_germline": budget, "esvee": budget,
+                   "linx": budget},
         images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
                 "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
                 "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
-                "esvee": "/shared/esvee.sif"},
+                "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif"},
     ),
     key="group_A",
 )
@@ -99,6 +123,8 @@ germline = analysis.outputs["sage_germline_vcf"], analysis.outputs["sage_germlin
 annotated = analysis.outputs["pave_somatic_vcf"], analysis.outputs["pave_somatic_tbi"]
 inherited = analysis.outputs["pave_germline_vcf"], analysis.outputs["pave_germline_tbi"]
 structural = analysis.outputs["esvee_somatic_vcf"], analysis.outputs["esvee_somatic_tbi"]
+fusions = analysis.outputs["linx_fusions"]
+drivers = analysis.outputs["linx_driver_catalog"]
 ```
 
 Every pair requires an `esvee` job budget. ESVEE exposes `esvee_somatic_vcf`,
@@ -126,10 +152,19 @@ Charts are disabled. The additional keys are `somatic_drivers`,
 `germline_drivers`, `somatic_vcf`, `germline_vcf`, `somatic_sv_vcf`,
 and `germline_sv_vcf`. For each VCF, replace `_vcf` with `_tbi` to get its index.
 
-Use a unique Workflow key for each pair. Provide all ten job budgets in `resources` as shown above. The example budgets are for small test inputs. Set `cores`,
+LINX requires `linx_annotations` with protein features and transcript splice
+positions from the matching HMF Ensembl cache and a GRCh38 known fusions
+CSV. It reuses the gene and transcript tables and the driver panel. Reports
+are `linx_svs`, `linx_clusters`, `linx_links`, `linx_breakends`, `linx_fusions`,
+`linx_drivers`, and `linx_driver_catalog`. This workflow omits germline LINX,
+visualization, and neoepitope reports.
+
+Use a unique Workflow key for each pair. Provide all 11 job budgets in
+`resources` as shown above. The example budgets are for small test inputs.
+Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
-The REDUX, COBALT, AMBER, SAGE, PAVE, ESVEE, and PURPLE development builds need absolute
+The REDUX, COBALT, AMBER, SAGE, PAVE, ESVEE, PURPLE, and LINX development builds need absolute
 local SIF paths. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
@@ -137,7 +172,7 @@ release builds' digest-pinned defaults.
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, and `PURPLE_SIF` with absolute paths.
+`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, and `PURPLE_SIF` with absolute paths.
 Start local workers in the
 example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
@@ -178,10 +213,12 @@ gwflow run "$group/purple" --force
 gwflow wait "$group/purple" --interval 2
 gwflow run "$group/purple" --force
 gwflow wait "$group/purple" --interval 2
+gwflow run "$group/linx" --force
+gwflow wait "$group/linx" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all 30 exposed files. The first
+Cleanup preserves the original inputs and all 37 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
@@ -190,7 +227,8 @@ Each profiler selection leaves the other branch and the parent check alone.
 The regenerated alignments invalidate both SAGE calls and their PAVE
 annotations, as well as ESVEE. Forcing PURPLE refreshes those five tasks
 and the fit. Forcing PURPLE again reruns only the fit.
-Run the full Workflow again to refresh the parent.
+Forcing LINX then reruns only the interpretation. Run the full Workflow
+again to refresh the parent.
 
 ## Build and test a checkout
 
@@ -206,6 +244,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
 | [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/712158dee4f8640b6b1340d613f8738bcea23de2) | `712158dee4f8` | `hmftools-esvee=2.0.1=hdfd78af_2` |
+| [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/66223499baa8aa00dc8cdbd60a527cf3ad3b2900) | `66223499baa8` | `hmftools-linx=2.3.1=hdfd78af_1` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/eca3bd2fa2721bc467ef778e3b75060e663276cb) | `eca3bd2fa272` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
@@ -222,6 +261,7 @@ export AMBER_SIF="$scratch/amber/runtime.sif"
 export SAGE_SIF="$scratch/sage/runtime.sif"
 export PAVE_SIF="$scratch/pave/runtime.sif"
 export ESVEE_SIF="$scratch/esvee/runtime.sif"
+export LINX_SIF="$scratch/linx/runtime.sif"
 export PURPLE_SIF="$scratch/purple/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1

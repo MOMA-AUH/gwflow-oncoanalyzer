@@ -17,7 +17,7 @@ record = json.loads(record_path.read_text())
 url = urlparse(record["url"])
 digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
 for name in ("gwflow-genomics", "gwflow-hmftools-redux", "gwflow-hmftools-cobalt", "gwflow-hmftools-amber",
-             "gwflow-hmftools-sage", "gwflow-hmftools-pave", "gwflow-hmftools-esvee", "gwflow-hmftools-purple"):
+             "gwflow-hmftools-sage", "gwflow-hmftools-pave", "gwflow-hmftools-esvee", "gwflow-hmftools-linx", "gwflow-hmftools-purple"):
     path, = Path(sys.prefix, "conda-meta").glob(f"{name}-*.json")
     dependency = json.loads(path.read_text())
     expected = "0.2.0" if name == "gwflow-hmftools-purple" else "0.1.0"

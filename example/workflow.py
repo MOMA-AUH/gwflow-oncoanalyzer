@@ -4,7 +4,10 @@ import tomllib
 from pathlib import Path
 
 from gwflow import Task, Workflow, shell, task_template
-from gwflow_oncoanalyzer import CobaltReference, CramSample, PurpleReference, ReduxReference, SagePanel, oncoanalyzer
+from gwflow_oncoanalyzer import (
+    CobaltReference, CramSample, LinxAnnotations, PurpleReference,
+    ReduxReference, SagePanel, oncoanalyzer,
+)
 
 
 @task_template
@@ -19,7 +22,7 @@ def check_ratios(table):
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
 # All tools run. These variables only override their released images.
-images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee")
+images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx")
           if (key := f"{tool.upper()}_SIF") in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 analysis = gwf.task(
@@ -37,6 +40,9 @@ analysis = gwf.task(
                              "data/somatic.vcf", "data/germline.vcf"),
         sage_pon="data/pon.tsv",
         driver_panel="data/drivers.tsv",
+        linx_annotations=LinxAnnotations(
+            "data/ensembl_protein_features.csv", "data/ensembl_trans_splice_data.csv", "data/fusions.csv",
+        ),
         bwa_image=None,  # Build the BWA-MEM index for this small simulated reference.
         resources=profile["resources"],
         images=images or None,
