@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import gwflow_genomics
 import gwflow_hmftools_amber
+import gwflow_hmftools_bamtools
 import gwflow_hmftools_cobalt
 import gwflow_hmftools_purple
 import gwflow_hmftools_redux
@@ -20,13 +21,19 @@ from gwflow_oncoanalyzer import (
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
           "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
-          "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif"}
+          "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif", "bamtools": "/shared/bamtools.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
-JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize")
+JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize",
+        "tumor_bamtools", "normal_bamtools")
 OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
            "gene_copy_numbers", "purple_qc"}
 CALLS = {f"{tool}_{mode}_{kind}" for tool in ("sage", "pave") for mode in ("somatic", "germline") for kind in ("vcf", "tbi")}
 OUTPUTS.update(CALLS)
+METRICS = {f"{role}_bamtools_{key}": (f"{role}_bamtools", key)
+           for role in ("tumor", "normal")
+           for key in ("summary", "coverage", "flag_counts", "frag_length", "partition_stats",
+                       "gene_coverage", "exon_coverage")}
+OUTPUTS.update(METRICS)
 STRUCTURAL = {f"esvee_{mode}_{kind}" for mode in ("somatic", "germline", "unfiltered")
               for kind in ("vcf", "tbi")}
 OUTPUTS.update(STRUCTURAL)
@@ -139,7 +146,9 @@ class CompositeTests(unittest.TestCase):
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            if name == "linx_reportable_plots":
+            if name in METRICS:
+                self.assertEqual((source.task_name, source.name), METRICS[name])
+            elif name == "linx_reportable_plots":
                 self.assertEqual((source.task_name, source.name), ("linx_visualize", "reportable_plots"))
             elif name in GERMLINE_REPORTS:
                 self.assertEqual((source.task_name, source.name),
@@ -180,6 +189,21 @@ class CompositeTests(unittest.TestCase):
                 file = getattr(pair[role], key)
                 self.assertEqual((file.task_name, file.name), (name, key))
 
+    def test_each_metrics_task_uses_its_own_redux_output(self):
+        with patch("gwflow_oncoanalyzer.task.bamtools", wraps=gwflow_hmftools_bamtools.bamtools) as metrics:
+            build()
+        self.assertEqual(metrics.call_count, 2)
+        for role, call in zip(("tumor", "normal"), metrics.call_args_list, strict=True):
+            args = call.kwargs
+            self.assertEqual(args["sample"].sample_name, arguments()[role].sample_name)
+            for key in ("bam", "bai"):
+                output = getattr(args["sample"], key)
+                self.assertEqual((output.task_name, output.name), (role + "_redux", key))
+            self.assertEqual(args["reference"], gwflow_hmftools_bamtools.BamToolsReference(
+                "ref.fa", "ref.fai", "ref.dict", "cache/genes.csv", "cache/transcripts.csv", "drivers.tsv"))
+            self.assertEqual(args["resources"], RESOURCES[role + "_bamtools"])
+            self.assertEqual(args["image"], IMAGES["bamtools"])
+
     def test_upstream_cram_and_index(self):
         with tempfile.TemporaryDirectory() as work:
             workflow = Workflow(working_dir=work)
@@ -201,7 +225,7 @@ class CompositeTests(unittest.TestCase):
                 for tool, lookup in lookups.items():
                     expected = (images or {}).get(tool)
                     self.assertEqual([call.args[0] for call in lookup.call_args_list],
-                                     [expected] * ({"redux": 2, "sage": 2, "pave": 2, "linx": 3}.get(tool, 1)))
+                                     [expected] * ({"redux": 2, "sage": 2, "pave": 2, "linx": 3, "bamtools": 2}.get(tool, 1)))
 
     def test_somatic_filter_requires_panel_of_normals(self):
         for value in (None, "", Path(".")):
@@ -256,7 +280,7 @@ class CompositeTests(unittest.TestCase):
 class ParentTests(unittest.TestCase):
     def test_example_exposes_all_outputs(self):
         images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif", "SAGE_SIF": "/s.sif", "PAVE_SIF": "/v.sif",
-                  "ESVEE_SIF": "/sv.sif", "LINX_SIF": "/l.sif"}
+                  "ESVEE_SIF": "/sv.sif", "LINX_SIF": "/l.sif", "BAMTOOLS_SIF": "/b.sif"}
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
         self.assertEqual(set(workflow["analysis"].outputs), OUTPUTS)

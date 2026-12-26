@@ -2,7 +2,7 @@
 
 The version in `pyproject.toml` sets the package version and its matching release tag. The release workflow starts when GitHub receives that protected tag.
 
-Before tagging, publish the pinned dependency builds listed in the [README](../README.md) and verify their released image defaults. Leave `GWFLOW_LOCAL_CHANNEL`, `REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, and `PURPLE_SIF` unset for release testing. Oncoanalyzer has no image of its own.
+Before tagging, publish the pinned dependency builds listed in the [README](../README.md) and verify their released image defaults. Leave `GWFLOW_LOCAL_CHANNEL`, `REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, and `PURPLE_SIF` unset for release testing. Oncoanalyzer has no image of its own.
 
 ## Prepare access
 
