@@ -20,8 +20,9 @@ for name in ("gwflow-genomics", "gwflow-hmftools-redux", "gwflow-hmftools-cobalt
              "gwflow-hmftools-sage", "gwflow-hmftools-pave", "gwflow-hmftools-esvee", "gwflow-hmftools-purple"):
     path, = Path(sys.prefix, "conda-meta").glob(f"{name}-*.json")
     dependency = json.loads(path.read_text())
-    if (dependency["version"], dependency["build"]) != ("0.1.0", "py_0"):
-        sys.exit(f"Expected {name}=0.1.0=py_0")
+    expected = "0.1.1" if name == "gwflow-hmftools-purple" else "0.1.0"
+    if (dependency["version"], dependency["build"]) != (expected, "py_0"):
+        sys.exit(f"Expected {name}={expected}=py_0")
     if os.environ.get("GWFLOW_LOCAL_CHANNEL"):
         local = Path(os.environ["GWFLOW_LOCAL_CHANNEL"], "noarch", dependency["fn"])
         if hashlib.sha256(local.read_bytes()).hexdigest() != dependency["sha256"]:

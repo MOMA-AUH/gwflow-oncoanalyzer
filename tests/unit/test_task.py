@@ -27,6 +27,9 @@ OUTPUTS.update(CALLS)
 STRUCTURAL = {f"esvee_{mode}_{kind}" for mode in ("somatic", "germline", "unfiltered")
               for kind in ("vcf", "tbi")}
 OUTPUTS.update(STRUCTURAL)
+OUTPUTS.update({"somatic_drivers", "germline_drivers"})
+OUTPUTS.update(f"{kind}_{ext}" for kind in ("somatic", "germline", "somatic_sv", "germline_sv")
+               for ext in ("vcf", "tbi"))
 RESOURCES = {name: dict(BUDGET, cores=i) for i, name in enumerate(JOBS, start=1)}
 
 
@@ -40,6 +43,7 @@ def arguments():
         purple_reference=PurpleReference("cache/genes.csv", "cache/transcripts.csv"),
         sage_panel=SagePanel("panel.bed", "high.bed", "somatic.vcf", "germline.vcf"),
         sage_pon="pon.tsv",
+        driver_panel="drivers.tsv",
         resources=RESOURCES,
         images=IMAGES,
     )
@@ -61,7 +65,7 @@ def mapping():
 
 class CompositeTests(unittest.TestCase):
     def test_all_reference_arguments_are_required(self):
-        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference", "sage_panel", "sage_pon"):
+        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference", "sage_panel", "sage_pon", "driver_panel"):
             args = arguments()
             del args[name]
             with self.subTest(name=name), self.assertRaisesRegex(TypeError, name):
@@ -116,7 +120,7 @@ class CompositeTests(unittest.TestCase):
         self.assertCountEqual(pair.inputs, ["T.cram", "T.crai", "N.cram", "N.crai",
                                             "ref.fa", "ref.fai", "ref.dict", "profile.cnp",
                                             Path("sites.vcf"), "cache/genes.csv", "cache/transcripts.csv",
-                                            "panel.bed", "high.bed", "somatic.vcf", "germline.vcf", "pon.tsv"])
+                                            "panel.bed", "high.bed", "somatic.vcf", "germline.vcf", "pon.tsv", "drivers.tsv"])
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
@@ -187,6 +191,11 @@ class CompositeTests(unittest.TestCase):
         self.assertIn("ref.fa.img", pair.inputs)
         with self.assertRaisesRegex(ValueError, "bwa_image"):
             build(bwa_image="")
+
+    def test_driver_panel_is_required(self):
+        for value in (None, "", Path(".")):
+            with self.assertRaisesRegex(ValueError, "driver_panel"):
+                build(driver_panel=value)
 
     def test_invalid_images(self):
         with self.assertRaisesRegex(TypeError, "images"):
