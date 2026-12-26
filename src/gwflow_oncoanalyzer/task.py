@@ -7,7 +7,7 @@ from gwflow_genomics import BamSample, CramSample
 from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
 from gwflow_hmftools_esvee import EsveeReference, esvee
-from gwflow_hmftools_linx import LinxReference, linx, linx_germline
+from gwflow_hmftools_linx import LinxReference, linx, linx_germline, linx_visualize
 from gwflow_hmftools_pave import PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple
 from gwflow_hmftools_redux import ReduxReference, redux
@@ -82,7 +82,7 @@ def oncoanalyzer(
     if bwa_image is not None and (not isinstance(bwa_image, (str, Path)) or not Path(bwa_image).name):
         raise ValueError("bwa_image must be a BWA-MEM reference index image path")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
-                "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline")
+                "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
@@ -198,6 +198,7 @@ def oncoanalyzer(
         driver_panel=driver_panel,
         known_fusions=linx_annotations.known_fusions,
     )
+    interpretations = {}
     for name, annotate in (("linx", linx), ("linx_germline", linx_germline)):
         interpretation = task.task(annotate(
             tumor=tumor.sample_name,
@@ -206,6 +207,15 @@ def oncoanalyzer(
             resources=resources[name],
             image=images.get("linx"),
         ))
+        interpretations[name] = interpretation.outputs
         for key, output in interpretation.outputs.items():
             task.retain(f"{name}_{key}", source=output)
+
+    plots = task.task(linx_visualize(
+        tumor=tumor.sample_name,
+        annotations=interpretations["linx"], reference=annotations,
+        amber=frequencies.outputs, cobalt=depth.outputs, purple=fit.outputs,
+        resources=resources["linx_visualize"], image=images.get("linx"),
+    ))
+    task.retain("linx_reportable_plots", source=plots.outputs["reportable_plots"])
     return task
