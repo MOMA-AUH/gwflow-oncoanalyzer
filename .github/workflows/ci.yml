@@ -114,6 +114,13 @@ jobs:
           ref: 5549b93fca19915a40a13e6d338cbac454e29947
           path: .ci/gwflow-hmftools-qsee
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
+          repository: MOMA-AUH/gwflow-hmftools-orange
+          ref: b58dd1d3301561f418c700029d9d604b68e993c7
+          path: .ci/gwflow-hmftools-orange
+          persist-credentials: false
       - name: Build pinned dependencies and verify tool images
         if: steps.reuse.outputs.run_id == ''
         shell: bash -el {0}
@@ -121,6 +128,7 @@ jobs:
           bash scripts/build-dependencies.sh .ci "$RUNNER_TEMP"
           {
             echo "GWFLOW_LOCAL_CHANNEL=$RUNNER_TEMP/shared"
+            echo "ORANGE_SIF=$RUNNER_TEMP/orange/runtime.sif"
             echo "QSEE_SIF=$RUNNER_TEMP/qsee/runtime.sif"
             echo "REDUX_SIF=$RUNNER_TEMP/redux/runtime.sif"
             echo "SAGE_SIF=$RUNNER_TEMP/sage/runtime.sif"

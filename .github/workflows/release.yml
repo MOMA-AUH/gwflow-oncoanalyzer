@@ -158,6 +158,8 @@ jobs:
             ${{ runner.temp }}/channel-test/unit.log
             ${{ runner.temp }}/channel-test/fixture.log
             ${{ runner.temp }}/channel-test/fixture/fixture-evidence.json
+            ${{ runner.temp }}/channel-test/fixture/results/oncoanalyzer__group_A/orange/tumour.orange.*
+            ${{ runner.temp }}/channel-test/fixture/results/oncoanalyzer__group_A/qsee/tumour.qsee.*
             ${{ runner.temp }}/channel-test/environment.lock
           if-no-files-found: error
 

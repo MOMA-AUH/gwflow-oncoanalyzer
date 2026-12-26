@@ -2,7 +2,7 @@
 
 The version in `pyproject.toml` sets the package version and its matching release tag. The release workflow starts when GitHub receives that protected tag.
 
-Before tagging, publish the pinned dependency builds listed in the [README](../README.md) and verify their released image defaults. Leave `GWFLOW_LOCAL_CHANNEL`, `REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, `QSEE_SIF`, and `PURPLE_SIF` unset for release testing. Oncoanalyzer has no image of its own.
+Before tagging, publish the pinned dependency builds listed in the [README](../README.md) and verify their released image defaults. Leave `GWFLOW_LOCAL_CHANNEL`, `REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, `QSEE_SIF`, `ORANGE_SIF`, and `PURPLE_SIF` unset for release testing. Oncoanalyzer has no image of its own.
 
 ## Prepare access
 
@@ -93,3 +93,13 @@ Once a final release is published, a new authorization for that same version fai
 ## Use a released build
 
 Use the exact channel, version, build, and gwflow version in the GitHub release notes.
+
+## Verify the simulated report
+
+The public channel test runs the chromosome 21 example and checks the
+report, the bundle, each referenced plot, and recorded versions. Download
+`channel-qualification-<attempt>` from the successful release run. The
+`fixture/results/oncoanalyzer__group_A/orange/` directory contains the
+PDF, JSON, and ZIP. Compare their SHA-256 digests with `orange_sha256` in
+`fixture/fixture-evidence.json`. The QSEE files are in the sibling
+`qsee/` directory. Only use the provided simulated data in these tests.

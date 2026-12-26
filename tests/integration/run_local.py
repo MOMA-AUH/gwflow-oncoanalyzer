@@ -36,6 +36,7 @@ PLOTS = f"{GROUP}/linx_visualize"
 SAGE = (f"{GROUP}/sage_somatic", f"{GROUP}/sage_germline")
 PURPLE = f"{GROUP}/purple"
 QSEE = f"{GROUP}/qsee"
+ORANGE = f"{GROUP}/orange"
 CHECK = "check_ratios"
 
 
@@ -57,7 +58,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, ORANGE, CHECK}, attempts
     return attempts
 
 
@@ -182,11 +183,44 @@ def check_qsee(results):
     return [status, data, pdf, png]
 
 
+def check_orange(results):
+    folder = results / ORANGE
+    pdf = folder / "tumour.orange.pdf"
+    data = folder / "tumour.orange.json"
+    bundle = folder / "tumour.orange.zip"
+    assert pdf.read_bytes().startswith(b"%PDF-")
+    report = json.loads(data.read_text())
+    assert (report["sampleId"], report["referenceId"]) == ("tumour", "normal")
+    assert report["experimentType"] == "WHOLE_GENOME" and report["refGenomeVersion"] == "V38"
+    assert report["purple"]["fit"]["qc"]["totalCopyNumberSegments"] > 0
+    assert report["linx"]["fusions"] == []
+    plots = report["plots"]
+    assert plots["linxDriverPlots"] == []
+    assert plots["qSeePlot"] == "/plot/tumour.qsee.vis.report.png"
+    images = {path.lstrip("/") for path in plots.values() if isinstance(path, str)}
+    assert len(images) == 9
+    with ZipFile(bundle) as archive:
+        assert set(archive.namelist()) == {pdf.name, data.name, "versions.json", "pipeline_version.txt", *images}
+        assert archive.read(pdf.name) == pdf.read_bytes()
+        assert archive.read(data.name) == data.read_bytes()
+        assert archive.read("pipeline_version.txt").decode().strip() == version("gwflow-oncoanalyzer")
+        versions = json.loads(archive.read("versions.json"))
+        assert versions["pipeline_version"] == version("gwflow-oncoanalyzer")
+        assert versions["hmftools-orange"] == "5.0.3"
+        for package in ("gwflow", "gwflow-hmftools-orange"):
+            assert versions[package] == version(package)
+        for image in images:
+            source = results / QSEE if image == plots["qSeePlot"].lstrip("/") else results / PURPLE / "plot"
+            assert archive.read(image) == (source / Path(image).name).read_bytes()
+    return [pdf, data, bundle]
+
+
 def exercise(work):
     analysis = runpy.run_path(str(work / "workflow.py"))["analysis"]
     assert set(analysis.outputs) == {
         *(f"{role}_bamtools_{key}" for role in ("tumor", "normal") for key in METRICS),
         "read_depth_ratios", "b_allele_frequencies", "purity",
+        "orange_pdf", "orange_json", "orange_bundle",
         "qsee_status", "qsee_vis_data", "qsee_report_pdf", "qsee_report_png",
         "tumor_redux_duplicate_frequency", "tumor_gc_medians", "normal_gc_medians", "esvee_discordant_stats",
         "pave_somatic_vcf", "pave_somatic_tbi", "pave_germline_vcf", "pave_germline_tbi",
@@ -239,7 +273,8 @@ def exercise(work):
         inputs[source] = digest(source)
     cohort = work / "qsee.cohort.percentiles.tsv.gz"
     inputs[cohort] = digest(cohort)
-    first = run(50, GROUP)
+    first = run(53, GROUP)
+    final_report = check_orange(results)
     quality = check_qsee(results)
     metrics = check_metrics(results)
     quality_tables = check_quality_tables(results)
@@ -282,11 +317,11 @@ def exercise(work):
             assert header.strip().split("\t")[-2:] == samples
         with gzip.open(index, "rb") as stream:
             assert stream.read(4) == b"TBI\x01"
-    assert all(first[name] for name in (*REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, GROUP))
+    assert all(first[name] for name in (*REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, ORANGE, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
-    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics, *quality_tables, *quality]}
+    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics, *quality_tables, *quality, *final_report]}
     before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
@@ -308,9 +343,16 @@ def exercise(work):
     assert run(0) == checked
     verify_cleanup()
 
-    # All QSEE inputs were retained, so reporting can run without the REDUX BAMs.
+    # No alignments are needed to regenerate either report after cleanup.
+    rendered = run(3, ORANGE, force=True)
+    assert changed(checked, rendered) == {ORANGE}
+    check_orange(results)
+    # The PDF creation date can change during a rerun.
+    protected.update({path: digest(path) for path in final_report})
+    verify_cleanup()
+
     assessed = run(3, QSEE, force=True)
-    assert changed(checked, assessed) == {QSEE}
+    assert changed(rendered, assessed) == {QSEE}
     check_qsee(results)
     assert all(not path.exists() for path in before)
     assert all(digest(path) == value for path, value in protected.items() if path not in quality)
@@ -362,8 +404,13 @@ def exercise(work):
     updated = run(3, QSEE, force=True)
     assert changed(previous, updated) == {QSEE}
     check_qsee(results)
+    repeated_report = run(3, ORANGE, force=True)
+    assert changed(updated, repeated_report) == {ORANGE}
+    check_orange(results)
     assert all(digest(path) == value for path, value in inputs.items())
-    return {"qsee_force": assessed, "qsee_repeat": updated,
+    return {"orange_force": rendered, "orange_repeat": repeated_report,
+            "orange_sha256": {path.name: digest(path) for path in final_report},
+            "qsee_force": assessed, "qsee_repeat": updated,
             "bamtools_force": forced, "plot_force": plotted, "linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
             "purple_segments": segments, "purple_force": refitted, "purple_repeat": repeated_fit,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
@@ -381,7 +428,7 @@ def setup(work):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
-        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "BAMTOOLS_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF", "QSEE_SIF")
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "BAMTOOLS_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF", "QSEE_SIF", "ORANGE_SIF")
                          if name in os.environ},
     }
 
