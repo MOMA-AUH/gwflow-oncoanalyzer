@@ -49,6 +49,9 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+quality_tables = {name: analysis.outputs[name] for name in (
+    "tumor_redux_duplicate_frequency", "tumor_gc_medians", "normal_gc_medians", "esvee_discordant_stats",
+)}
 tumor_summary = analysis.outputs["tumor_bamtools_summary"]
 normal_summary = analysis.outputs["normal_bamtools_summary"]
 plots = analysis.outputs["linx_reportable_plots"]

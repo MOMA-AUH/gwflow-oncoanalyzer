@@ -34,6 +34,13 @@ METRICS = {f"{role}_bamtools_{key}": (f"{role}_bamtools", key)
            for key in ("summary", "coverage", "flag_counts", "frag_length", "partition_stats",
                        "gene_coverage", "exon_coverage")}
 OUTPUTS.update(METRICS)
+QUALITY_TABLES = {
+    "tumor_redux_duplicate_frequency": ("tumor_redux", "duplicate_frequency"),
+    "tumor_gc_medians": ("cobalt", "tumor_gc_medians"),
+    "normal_gc_medians": ("cobalt", "normal_gc_medians"),
+    "esvee_discordant_stats": ("esvee", "discordant_stats"),
+}
+OUTPUTS.update(QUALITY_TABLES)
 STRUCTURAL = {f"esvee_{mode}_{kind}" for mode in ("somatic", "germline", "unfiltered")
               for kind in ("vcf", "tbi")}
 OUTPUTS.update(STRUCTURAL)
@@ -146,7 +153,9 @@ class CompositeTests(unittest.TestCase):
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            if name in METRICS:
+            if name in QUALITY_TABLES:
+                self.assertEqual((source.task_name, source.name), QUALITY_TABLES[name])
+            elif name in METRICS:
                 self.assertEqual((source.task_name, source.name), METRICS[name])
             elif name == "linx_reportable_plots":
                 self.assertEqual((source.task_name, source.name), ("linx_visualize", "reportable_plots"))
@@ -284,6 +293,8 @@ class ParentTests(unittest.TestCase):
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
         self.assertEqual(set(workflow["analysis"].outputs), OUTPUTS)
+        self.assertEqual(workflow["quality_tables"],
+                         {name: workflow["analysis"].outputs[name] for name in QUALITY_TABLES})
 
     def test_same_window_required(self):
         count = runpy.run_path(ROOT / "example/check_ratios.py")["count_paired"]

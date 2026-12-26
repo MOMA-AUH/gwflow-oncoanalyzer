@@ -83,7 +83,7 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-esvee
-          ref: 712158dee4f8640b6b1340d613f8738bcea23de2
+          ref: 49cdfb0b68a499b5d26f8789b926f5ceee9dfa5d
           path: .ci/gwflow-hmftools-esvee
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
