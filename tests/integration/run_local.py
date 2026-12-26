@@ -35,6 +35,7 @@ LINX_GERMLINE = f"{GROUP}/linx_germline"
 PLOTS = f"{GROUP}/linx_visualize"
 SAGE = (f"{GROUP}/sage_somatic", f"{GROUP}/sage_germline")
 PURPLE = f"{GROUP}/purple"
+QSEE = f"{GROUP}/qsee"
 CHECK = "check_ratios"
 
 
@@ -56,7 +57,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, CHECK}, attempts
     return attempts
 
 
@@ -161,11 +162,32 @@ def check_quality_tables(results):
     return [duplicates, *medians, discordant]
 
 
+def check_qsee(results):
+    folder = results / QSEE
+    status = folder / "tumour.qsee.status.tsv.gz"
+    data = folder / "tumour.qsee.vis.data.tsv.gz"
+    pdf = folder / "tumour.qsee.vis.report.pdf"
+    png = folder / "tumour.qsee.vis.report.png"
+    with gzip.open(status, "rt") as stream:
+        coverage = {r["SampleId"]: r["QcStatus"] for r in csv.DictReader(stream, delimiter="\t")
+                    if r["FeatureName"] == "MEAN_COVERAGE"}
+    # These simulated reads cover chromosome 21 only.
+    assert coverage == {"tumour": "WARN", "normal": "WARN"}
+    with gzip.open(data, "rt") as stream:
+        metrics = list(csv.DictReader(stream, delimiter="\t"))
+    assert {r["SourceTool"] for r in metrics} == {"BAM_METRICS", "COBALT", "ESVEE", "PURPLE", "REDUX"}
+    assert {(r["SampleId"], r["SampleType"]) for r in metrics} == {("tumour", "TUMOR"), ("normal", "NORMAL")}
+    assert pdf.read_bytes().startswith(b"%PDF-")
+    assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    return [status, data, pdf, png]
+
+
 def exercise(work):
     analysis = runpy.run_path(str(work / "workflow.py"))["analysis"]
     assert set(analysis.outputs) == {
         *(f"{role}_bamtools_{key}" for role in ("tumor", "normal") for key in METRICS),
         "read_depth_ratios", "b_allele_frequencies", "purity",
+        "qsee_status", "qsee_vis_data", "qsee_report_pdf", "qsee_report_png",
         "tumor_redux_duplicate_frequency", "tumor_gc_medians", "normal_gc_medians", "esvee_discordant_stats",
         "pave_somatic_vcf", "pave_somatic_tbi", "pave_germline_vcf", "pave_germline_tbi",
         "somatic_drivers", "germline_drivers", "somatic_vcf", "somatic_tbi",
@@ -215,7 +237,10 @@ def exercise(work):
     for name in ("ensembl_protein_features.csv", "ensembl_trans_splice_data.csv", "fusions.csv"):
         source = work / "data" / name
         inputs[source] = digest(source)
-    first = run(47, GROUP)
+    cohort = work / "qsee.cohort.percentiles.tsv.gz"
+    inputs[cohort] = digest(cohort)
+    first = run(50, GROUP)
+    quality = check_qsee(results)
     metrics = check_metrics(results)
     quality_tables = check_quality_tables(results)
     plot_archive = results / PLOTS / "tumour.linx.reportable.zip"
@@ -257,11 +282,11 @@ def exercise(work):
             assert header.strip().split("\t")[-2:] == samples
         with gzip.open(index, "rb") as stream:
             assert stream.read(4) == b"TBI\x01"
-    assert all(first[name] for name in (*REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, GROUP))
+    assert all(first[name] for name in (*REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
-    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics, *quality_tables]}
+    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics, *quality_tables, *quality]}
     before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
@@ -283,8 +308,15 @@ def exercise(work):
     assert run(0) == checked
     verify_cleanup()
 
+    # All QSEE inputs were retained, so reporting can run without the REDUX BAMs.
+    assessed = run(3, QSEE, force=True)
+    assert changed(checked, assessed) == {QSEE}
+    check_qsee(results)
+    assert all(not path.exists() for path in before)
+    assert all(digest(path) == value for path, value in protected.items() if path not in quality)
+
     recovered = run(9, COBALT, force=True)
-    assert changed(checked, recovered) == {*REDUX, COBALT}
+    assert changed(assessed, recovered) == {*REDUX, COBALT}
     assert all(path.is_file() for path in alignments)
     repeated = run(3, COBALT, force=True)
     assert changed(recovered, repeated) == {COBALT}
@@ -327,7 +359,12 @@ def exercise(work):
         forced[task] = current
         previous = current
     check_quality_tables(results)
-    return {"bamtools_force": forced, "plot_force": plotted, "linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
+    updated = run(3, QSEE, force=True)
+    assert changed(previous, updated) == {QSEE}
+    check_qsee(results)
+    assert all(digest(path) == value for path, value in inputs.items())
+    return {"qsee_force": assessed, "qsee_repeat": updated,
+            "bamtools_force": forced, "plot_force": plotted, "linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
             "purple_segments": segments, "purple_force": refitted, "purple_repeat": repeated_fit,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
             "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
@@ -336,7 +373,7 @@ def exercise(work):
 
 
 def setup(work):
-    for name in ("workflow.py", "profile.toml", "check_ratios.py", "chr21.test.vcf"):
+    for name in ("workflow.py", "profile.toml", "check_ratios.py", "chr21.test.vcf", "qsee.cohort.percentiles.tsv.gz"):
         shutil.copy(ROOT / "example" / name, work)
     subprocess.run(["bash", ROOT / "example/prepare.sh"], check=True)
     package = files("gwflow_oncoanalyzer")
@@ -344,7 +381,7 @@ def setup(work):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
-        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "BAMTOOLS_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF")
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "BAMTOOLS_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF", "QSEE_SIF")
                          if name in os.environ},
     }
 

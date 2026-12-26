@@ -11,6 +11,7 @@ import gwflow_hmftools_amber
 import gwflow_hmftools_bamtools
 import gwflow_hmftools_cobalt
 import gwflow_hmftools_purple
+import gwflow_hmftools_qsee
 import gwflow_hmftools_redux
 from gwflow import CompositeTask, Task, Workflow, task_template
 from gwflow_oncoanalyzer import (
@@ -21,10 +22,11 @@ from gwflow_oncoanalyzer import (
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
           "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
-          "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif", "bamtools": "/shared/bamtools.sif"}
+          "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif", "bamtools": "/shared/bamtools.sif",
+          "qsee": "/shared/qsee.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
 JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize",
-        "tumor_bamtools", "normal_bamtools")
+        "tumor_bamtools", "normal_bamtools", "qsee")
 OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
            "gene_copy_numbers", "purple_qc"}
 CALLS = {f"{tool}_{mode}_{kind}" for tool in ("sage", "pave") for mode in ("somatic", "germline") for kind in ("vcf", "tbi")}
@@ -41,6 +43,8 @@ QUALITY_TABLES = {
     "esvee_discordant_stats": ("esvee", "discordant_stats"),
 }
 OUTPUTS.update(QUALITY_TABLES)
+QSEE = {"qsee_status", "qsee_vis_data", "qsee_report_pdf", "qsee_report_png"}
+OUTPUTS.update(QSEE)
 STRUCTURAL = {f"esvee_{mode}_{kind}" for mode in ("somatic", "germline", "unfiltered")
               for kind in ("vcf", "tbi")}
 OUTPUTS.update(STRUCTURAL)
@@ -71,6 +75,7 @@ def arguments():
         sage_panel=SagePanel("panel.bed", "high.bed", "somatic.vcf", "germline.vcf"),
         sage_pon="pon.tsv",
         driver_panel="drivers.tsv",
+        qsee_cohort_percentiles=Path("cohort.tsv.gz"),
         linx_annotations=LinxAnnotations("proteins.csv", "splice.csv", "fusions.csv"),
         resources=RESOURCES,
         images=IMAGES,
@@ -93,7 +98,7 @@ def mapping():
 
 class CompositeTests(unittest.TestCase):
     def test_all_reference_arguments_are_required(self):
-        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference", "sage_panel", "sage_pon", "driver_panel", "linx_annotations"):
+        for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference", "sage_panel", "sage_pon", "driver_panel", "linx_annotations", "qsee_cohort_percentiles"):
             args = arguments()
             del args[name]
             with self.subTest(name=name), self.assertRaisesRegex(TypeError, name):
@@ -149,11 +154,13 @@ class CompositeTests(unittest.TestCase):
                                             "ref.fa", "ref.fai", "ref.dict", "profile.cnp",
                                             Path("sites.vcf"), "cache/genes.csv", "cache/transcripts.csv",
                                             "panel.bed", "high.bed", "somatic.vcf", "germline.vcf", "pon.tsv", "drivers.tsv",
-                                            "proteins.csv", "splice.csv", "fusions.csv"])
+                                            "proteins.csv", "splice.csv", "fusions.csv", Path("cohort.tsv.gz")])
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            if name in QUALITY_TABLES:
+            if name in QSEE:
+                self.assertEqual((source.task_name, source.name), ("qsee", name.removeprefix("qsee_")))
+            elif name in QUALITY_TABLES:
                 self.assertEqual((source.task_name, source.name), QUALITY_TABLES[name])
             elif name in METRICS:
                 self.assertEqual((source.task_name, source.name), METRICS[name])
@@ -212,6 +219,34 @@ class CompositeTests(unittest.TestCase):
                 "ref.fa", "ref.fai", "ref.dict", "cache/genes.csv", "cache/transcripts.csv", "drivers.tsv"))
             self.assertEqual(args["resources"], RESOURCES[role + "_bamtools"])
             self.assertEqual(args["image"], IMAGES["bamtools"])
+
+    def test_quality_report_consumes_paired_task_outputs(self):
+        with patch("gwflow_oncoanalyzer.task.qsee", wraps=gwflow_hmftools_qsee.qsee) as quality:
+            build()
+        quality.assert_called_once()
+        args = quality.call_args.kwargs
+        self.assertEqual((args["tumor"], args["normal"]), ("Case-T", "Case-N"))
+        self.assertEqual(args["cohort_percentiles"], Path("cohort.tsv.gz"))
+        self.assertEqual(args["driver_panel"], "drivers.tsv")
+        self.assertEqual(args["resources"], RESOURCES["qsee"])
+        self.assertEqual(args["image"], IMAGES["qsee"])
+        duplicate = args["tumor_duplicate_frequency"]
+        self.assertEqual((duplicate.task_name, duplicate.name), ("tumor_redux", "duplicate_frequency"))
+        for owner, keys in (
+            ("tumor_bamtools", ("summary", "gene_coverage")),
+            ("normal_bamtools", ("summary", "gene_coverage")),
+            ("cobalt", ("tumor_gc_medians", "normal_gc_medians")),
+            ("esvee", ("discordant_stats",)),
+            ("purple", ("purity", "purple_qc")),
+        ):
+            for key in keys:
+                output = args[owner][key]
+                self.assertEqual((output.task_name, output.name), (owner, key))
+
+    def test_quality_report_requires_cohort_percentiles(self):
+        for value in (None, "", Path(".")):
+            with self.assertRaisesRegex(ValueError, "qsee_cohort_percentiles"):
+                build(qsee_cohort_percentiles=value)
 
     def test_upstream_cram_and_index(self):
         with tempfile.TemporaryDirectory() as work:
@@ -289,10 +324,12 @@ class CompositeTests(unittest.TestCase):
 class ParentTests(unittest.TestCase):
     def test_example_exposes_all_outputs(self):
         images = {"REDUX_SIF": "/r.sif", "COBALT_SIF": "/c.sif", "AMBER_SIF": "/a.sif", "PURPLE_SIF": "/p.sif", "SAGE_SIF": "/s.sif", "PAVE_SIF": "/v.sif",
-                  "ESVEE_SIF": "/sv.sif", "LINX_SIF": "/l.sif", "BAMTOOLS_SIF": "/b.sif"}
+                  "ESVEE_SIF": "/sv.sif", "LINX_SIF": "/l.sif", "BAMTOOLS_SIF": "/b.sif",
+                  "QSEE_SIF": "/q.sif"}
         with patch.dict("os.environ", images, clear=True):
             workflow = runpy.run_path(ROOT / "example/workflow.py")
         self.assertEqual(set(workflow["analysis"].outputs), OUTPUTS)
+        self.assertEqual(workflow["quality_report"], workflow["analysis"].outputs["qsee_report_pdf"])
         self.assertEqual(workflow["quality_tables"],
                          {name: workflow["analysis"].outputs[name] for name in QUALITY_TABLES})
 

@@ -11,6 +11,7 @@ from gwflow_hmftools_esvee import EsveeReference, esvee
 from gwflow_hmftools_linx import LinxReference, linx, linx_germline, linx_visualize
 from gwflow_hmftools_pave import PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple
+from gwflow_hmftools_qsee import qsee
 from gwflow_hmftools_redux import ReduxReference, redux
 from gwflow_hmftools_sage import SageReference, sage
 
@@ -59,11 +60,12 @@ def oncoanalyzer(
     sage_pon: str | Path,
     driver_panel: str | Path,
     linx_annotations: LinxAnnotations,
+    qsee_cohort_percentiles: str | Path,
     resources: Mapping[str, Mapping],
     bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
-    """Compute alignment metrics and analyze small variants, copy number, and structural variants."""
+    """Analyze paired genomes and assess their quality with QSEE."""
     if not isinstance(tumor, CramSample) or not isinstance(normal, CramSample):
         raise TypeError("tumor and normal must each be a CramSample")
     if not isinstance(redux_reference, ReduxReference) or not isinstance(cobalt_reference, CobaltReference):
@@ -78,17 +80,19 @@ def oncoanalyzer(
         raise ValueError("sage_pon must be the somatic panel of normals file")
     if not isinstance(driver_panel, (str, Path)) or not Path(driver_panel).name:
         raise ValueError("driver_panel must be a driver gene TSV path")
+    if not isinstance(qsee_cohort_percentiles, (str, Path)) or not Path(qsee_cohort_percentiles).name:
+        raise ValueError("qsee_cohort_percentiles must be a cohort percentiles file path")
     if not isinstance(linx_annotations, LinxAnnotations):
         raise TypeError("linx_annotations must be LinxAnnotations")
     if bwa_image is not None and (not isinstance(bwa_image, (str, Path)) or not Path(bwa_image).name):
         raise ValueError("bwa_image must be a BWA-MEM reference index image path")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
                 "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize",
-                "tumor_bamtools", "normal_bamtools")
+                "tumor_bamtools", "normal_bamtools", "qsee")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
-    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools"),
+    _check_keys("images", images, ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee"),
                 required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
@@ -102,7 +106,7 @@ def oncoanalyzer(
         sage_panel.somatic_hotspots, sage_panel.germline_hotspots, sage_pon, driver_panel,
         purple_reference.gene_data, purple_reference.trans_exon_data,
         linx_annotations.protein_features, linx_annotations.trans_splice_data,
-        linx_annotations.known_fusions,
+        linx_annotations.known_fusions, qsee_cohort_percentiles,
         *([bwa_image] if bwa_image is not None else []),
     ])
 
@@ -122,11 +126,13 @@ def oncoanalyzer(
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
         purple_reference.gene_data, purple_reference.trans_exon_data, driver_panel,
     )
+    alignment_metrics = {}
     for alias, sample in (("tumor_bamtools", tumor_bam), ("normal_bamtools", normal_bam)):
         metrics = task.task(bamtools(
             sample=sample, reference=metrics_reference,
             resources=resources[alias], image=images.get("bamtools"),
         ), alias=alias)
+        alignment_metrics[alias] = metrics.outputs
         for key, output in metrics.outputs.items():
             task.retain(f"{alias}_{key}", source=output)
 
@@ -236,4 +242,21 @@ def oncoanalyzer(
         resources=resources["linx_visualize"], image=images.get("linx"),
     ))
     task.retain("linx_reportable_plots", source=plots.outputs["reportable_plots"])
+
+    quality = task.task(qsee(
+        tumor=tumor.sample_name,
+        normal=normal.sample_name,
+        tumor_bamtools=alignment_metrics["tumor_bamtools"],
+        normal_bamtools=alignment_metrics["normal_bamtools"],
+        tumor_duplicate_frequency=duplicate_frequency,
+        cobalt=depth.outputs,
+        esvee=structural.outputs,
+        purple=fit.outputs,
+        driver_panel=driver_panel,
+        cohort_percentiles=qsee_cohort_percentiles,
+        resources=resources["qsee"],
+        image=images.get("qsee"),
+    ))
+    for key, output in quality.outputs.items():
+        task.retain(f"qsee_{key}", source=output)
     return task

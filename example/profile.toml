@@ -72,3 +72,8 @@ walltime = "00:20:00"
 cores = 2
 memory = "4g"
 walltime = "00:20:00"
+
+[resources.qsee]
+cores = 2
+memory = "4g"
+walltime = "00:20:00"

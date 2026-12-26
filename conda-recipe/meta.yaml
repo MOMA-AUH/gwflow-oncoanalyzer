@@ -8,8 +8,8 @@ source:
   path: ..
 
 build:
-  number: 0
-  string: py_0
+  number: 1
+  string: py_1
   noarch: python
   script: {{ PYTHON }} -m pip install . --no-deps --no-build-isolation
 
@@ -30,13 +30,15 @@ requirements:
     - gwflow-hmftools-pave ==0.1.0 py_0
     - gwflow-hmftools-esvee ==0.1.1 py_0
     - gwflow-hmftools-linx ==0.1.2 py_0
+    - gwflow-hmftools-qsee ==0.1.0 py_0
     - gwflow-hmftools-purple ==0.1.3 py_0
 
 test:
   imports:
     - gwflow_oncoanalyzer
   commands:
-    - python -c "from inspect import Parameter, signature; from gwflow_oncoanalyzer import CramSample, ReduxReference, CobaltReference, PurpleReference, SagePanel, LinxAnnotations, oncoanalyzer; params = signature(oncoanalyzer).parameters; assert params['bwa_image'].default is None; assert all(params[k].default is Parameter.empty for k in ('redux_reference', 'cobalt_reference', 'amber_loci', 'purple_reference', 'sage_panel', 'sage_pon', 'driver_panel', 'linx_annotations', 'resources'))"
+    - python -c "from inspect import Parameter, signature; from gwflow_oncoanalyzer import CramSample, ReduxReference, CobaltReference, PurpleReference, SagePanel, LinxAnnotations, oncoanalyzer; params = signature(oncoanalyzer).parameters; assert params['bwa_image'].default is None; assert all(params[k].default is Parameter.empty for k in ('redux_reference', 'cobalt_reference', 'amber_loci', 'purple_reference', 'sage_panel', 'sage_pon', 'driver_panel', 'linx_annotations', 'qsee_cohort_percentiles', 'resources'))"
+    - python -c "from gwflow_hmftools_qsee import qsee; from importlib.metadata import version; assert version('gwflow-hmftools-qsee') == '0.1.0'"
     - python -c "from gwflow_hmftools_purple import PurpleVariants; from importlib.metadata import version; assert version('gwflow-hmftools-purple') == '0.1.3'"
     - python -c "from gwflow_hmftools_esvee import esvee; from importlib.metadata import version; assert version('gwflow-hmftools-esvee') == '0.1.1'"
     - python -c "from gwflow_hmftools_bamtools import BamToolsReference, bamtools"

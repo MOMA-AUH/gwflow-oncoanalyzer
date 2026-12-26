@@ -6,7 +6,7 @@ indexed BAMs. BAMTOOLS measures coverage separately for each sample.
 SAGE calls somatic and germline variants in parallel, and
 PAVE annotates both sets. ESVEE calls structural variants. PURPLE integrates
 the calls with the profiles, and LINX interprets somatic and germline
-structural variants.
+structural variants. QSEE assesses quality across both samples.
 
 ```text
 Paired CRAMs → REDUX × 2 ┬─ BAMTOOLS × 2
@@ -14,10 +14,24 @@ Paired CRAMs → REDUX × 2 ┬─ BAMTOOLS × 2
                          ├─ SAGE somatic  → PAVE ───┤
                          ├─ SAGE germline → PAVE ───┼─ PURPLE ┬─ LINX somatic → plots
                          └─ ESVEE ──────────────────┘        └─ LINX germline
+REDUX + BAMTOOLS + COBALT + ESVEE + PURPLE → QSEE
 ```
 
 For versions published before the December 2026 renumbering, see the
 [release migration table](docs/pre-1.0-migration.md).
+
+## Upgrading to v0.9.0
+
+Every pair now runs QSEE 1.0 and retains two compressed tables, a PDF,
+and a PNG. QSEE uses both BAMTOOLS reports, the tumor REDUX duplicate
+frequency, the paired COBALT GC medians, ESVEE statistics, and the PURPLE fit.
+
+**Breaking change.** Supply `qsee_cohort_percentiles` and a `qsee` job
+budget. The example uses single-pair synthetic percentiles. Base quality
+recalibration and microsatellite indel error metrics are excluded.
+
+This release uses `0.9.0=py_1`. The retired pre-migration `0.9.0=py_0`
+build corresponds to v0.7.1.
 
 ## Upgrading to v0.8.1
 
@@ -147,6 +161,7 @@ analysis = gwf.task(
         sage_pon="data/pon.tsv",
         bwa_image=None,  # Build a BWA-MEM index for this small fixture.
         driver_panel="data/drivers.tsv",
+        qsee_cohort_percentiles="qsee.cohort.percentiles.tsv.gz",
         linx_annotations=LinxAnnotations(
             "data/ensembl_protein_features.csv", "data/ensembl_trans_splice_data.csv", "data/fusions.csv",
         ),
@@ -155,8 +170,10 @@ analysis = gwf.task(
                    "sage_somatic": budget, "sage_germline": budget,
                    "pave_somatic": budget, "pave_germline": budget, "esvee": budget,
                    "tumor_bamtools": budget, "normal_bamtools": budget,
-                   "linx": budget, "linx_germline": budget, "linx_visualize": budget},
-        images={"bamtools": "/shared/bamtools.sif",
+                   "linx": budget, "linx_germline": budget, "linx_visualize": budget,
+                   "qsee": budget},
+        images={"qsee": "/shared/qsee.sif",
+                "bamtools": "/shared/bamtools.sif",
                 "redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
                 "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
                 "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
@@ -164,6 +181,7 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+quality_report = analysis.outputs["qsee_report_pdf"]
 tumor_summary = analysis.outputs["tumor_bamtools_summary"]
 normal_summary = analysis.outputs["normal_bamtools_summary"]
 ratios = analysis.outputs["read_depth_ratios"]
@@ -236,12 +254,22 @@ The seven metrics are `summary`, `coverage`, `flag_counts`, `frag_length`,
 coverage uses a full GRCh38 denominator even for the chromosome 21
 example. Expect warnings about the missing chromosomes in that example.
 
-Use a unique Workflow key for each pair. Provide all 15 job budgets in
+For QSEE, provide `qsee_cohort_percentiles` as a QSEE 1.0 cohort
+percentiles TSV.gz for comparable Illumina WGS data. The file in
+[the example](example/qsee.cohort.percentiles.tsv.gz) was trained on the
+simulated pair alone and is for testing only. Expect low genome-wide
+coverage warnings for both samples. This workflow skips base quality
+recalibration and microsatellite indel error analysis because the current
+REDUX step omits the corresponding inputs. Use `qsee_status` for the
+quality checks, `qsee_vis_data` for the plot data, and `qsee_report_pdf`
+or `qsee_report_png` for the rendered report.
+
+Use a unique Workflow key for each pair. Provide all 16 job budgets in
 `resources` as shown above. The example budgets are for small test inputs.
 Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
-The REDUX, BAMTOOLS, COBALT, AMBER, SAGE, PAVE, ESVEE, PURPLE, and LINX development builds need absolute
+The REDUX, BAMTOOLS, COBALT, AMBER, SAGE, PAVE, ESVEE, PURPLE, LINX, and QSEE development builds need absolute
 local SIF paths. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
@@ -249,7 +277,7 @@ release builds' digest-pinned defaults.
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, and `PURPLE_SIF` with absolute paths.
+`REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, `QSEE_SIF`, and `PURPLE_SIF` with absolute paths.
 Start local workers in the
 example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
@@ -280,6 +308,8 @@ gwflow run
 gwflow wait --interval 2
 cat results/check_ratios/windows.txt
 gwflow run
+gwflow run "$group/qsee" --force
+gwflow wait "$group/qsee" --interval 2
 gwflow run "$group/cobalt" --force
 gwflow wait "$group/cobalt" --interval 2
 gwflow run "$group/cobalt" --force
@@ -300,13 +330,18 @@ gwflow run "$group/tumor_bamtools" --force
 gwflow wait "$group/tumor_bamtools" --interval 2
 gwflow run "$group/normal_bamtools" --force
 gwflow wait "$group/normal_bamtools" --interval 2
+gwflow run "$group/qsee" --force
+gwflow wait "$group/qsee" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
+ls "results/$group/qsee/tumour.qsee.vis.report.pdf"
 ```
 
-Cleanup preserves the original inputs and all 79 exposed files. The first
+Cleanup preserves the original inputs and all 83 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
-The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
+The unchanged run submits no jobs. All QSEE inputs survive cleanup, so
+forcing QSEE reruns only the quality assessment.
+Forcing COBALT after cleanup regenerates
 both alignments. Forcing COBALT again or forcing AMBER reuses them.
 Each profiler selection leaves the other branch and the parent check alone.
 The regenerated alignments invalidate both SAGE calls and their PAVE
@@ -336,6 +371,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
 | [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/49cdfb0b68a499b5d26f8789b926f5ceee9dfa5d) | `49cdfb0b68a4` | `hmftools-esvee=2.0.1=hdfd78af_2` |
 | [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/d6684d09a62116d6867be6038d9cb09996a71415) | `d6684d09a621` | `hmftools-linx=2.3.1=hdfd78af_1` |
+| [gwflow-hmftools-qsee](https://github.com/MOMA-AUH/gwflow-hmftools-qsee/tree/5549b93fca19915a40a13e6d338cbac454e29947) | `5549b93fca19` | `hmftools-qsee=1.0=hdfd78af_0` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/620017313bee9d3e3ccec1bb6136f142f7dcc69f) | `620017313bee` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
@@ -354,6 +390,7 @@ export SAGE_SIF="$scratch/sage/runtime.sif"
 export PAVE_SIF="$scratch/pave/runtime.sif"
 export ESVEE_SIF="$scratch/esvee/runtime.sif"
 export LINX_SIF="$scratch/linx/runtime.sif"
+export QSEE_SIF="$scratch/qsee/runtime.sif"
 export PURPLE_SIF="$scratch/purple/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda "$scratch/test" 1.2.1
