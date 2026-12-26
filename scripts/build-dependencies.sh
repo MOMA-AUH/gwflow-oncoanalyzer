@@ -8,7 +8,9 @@ mkdir -p "$GWFLOW_LOCAL_CHANNEL/noarch"
 build_dependency() {
     local package=$1
     bash "$sources/$package/scripts/build-package.sh" "$GWFLOW_LOCAL_CHANNEL/noarch"
-    test -f "$GWFLOW_LOCAL_CHANNEL/noarch/$package-0.1.0-py_0.conda"
+    local version=0.1.0
+    if [[ $package == gwflow-hmftools-purple ]]; then version=0.1.1; fi
+    test -f "$GWFLOW_LOCAL_CHANNEL/noarch/$package-$version-py_0.conda"
 }
 build_dependency gwflow-genomics
 conda index "$GWFLOW_LOCAL_CHANNEL"
