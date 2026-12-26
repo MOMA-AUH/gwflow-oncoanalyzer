@@ -22,7 +22,7 @@ IMAGES = {"redux": Path("/shared/redux.sif"), "cobalt": "/shared/cobalt.sif",
           "amber": "/shared/amber.sif", "purple": "/shared/purple.sif", "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
           "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif"}
 BUDGET = {"cores": 2, "memory": "4g", "walltime": "00:30:00"}
-JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx")
+JOBS = ("tumor_redux", "normal_redux", "cobalt", "amber", "purple", "sage_somatic", "sage_germline", "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline")
 OUTPUTS = {"read_depth_ratios", "b_allele_frequencies", "purity", "somatic_copy_numbers",
            "gene_copy_numbers", "purple_qc"}
 CALLS = {f"{tool}_{mode}_{kind}" for tool in ("sage", "pave") for mode in ("somatic", "germline") for kind in ("vcf", "tbi")}
@@ -32,7 +32,9 @@ STRUCTURAL = {f"esvee_{mode}_{kind}" for mode in ("somatic", "germline", "unfilt
 OUTPUTS.update(STRUCTURAL)
 REPORTS = {"linx_svs", "linx_clusters", "linx_links", "linx_breakends", "linx_fusions",
            "linx_drivers", "linx_driver_catalog"}
-OUTPUTS.update(REPORTS)
+GERMLINE_REPORTS = {"linx_germline_svs", "linx_germline_clusters", "linx_germline_links",
+                    "linx_germline_breakends", "linx_germline_disruptions", "linx_germline_driver_catalog"}
+OUTPUTS.update(REPORTS | GERMLINE_REPORTS)
 OUTPUTS.update({"chromosome_arm_copy_numbers", "germline_amp_del", "plot_circos", "plot_input",
                 "plot_copy_number", "plot_minor_allele", "plot_purity_range", "plot_clonality",
                 "plot_rainfall", "plot_variant_copy_number"})
@@ -135,7 +137,10 @@ class CompositeTests(unittest.TestCase):
         self.assertEqual(set(pair.retained), OUTPUTS)
         owners = {"read_depth_ratios": "cobalt", "b_allele_frequencies": "amber"}
         for name, source in pair.retained.items():
-            if name in REPORTS:
+            if name in GERMLINE_REPORTS:
+                self.assertEqual((source.task_name, source.name),
+                                 ("linx_germline", name.removeprefix("linx_germline_")))
+            elif name in REPORTS:
                 self.assertEqual((source.task_name, source.name), ("linx", name.removeprefix("linx_")))
             elif name in STRUCTURAL:
                 self.assertEqual((source.task_name, source.name), ("esvee", name.removeprefix("esvee_")))
@@ -192,7 +197,7 @@ class CompositeTests(unittest.TestCase):
                 for tool, lookup in lookups.items():
                     expected = (images or {}).get(tool)
                     self.assertEqual([call.args[0] for call in lookup.call_args_list],
-                                     [expected] * (2 if tool in ("redux", "sage", "pave") else 1))
+                                     [expected] * (2 if tool in ("redux", "sage", "pave", "linx") else 1))
 
     def test_somatic_filter_requires_panel_of_normals(self):
         for value in (None, "", Path(".")):

@@ -27,6 +27,7 @@ AMBER = f"{GROUP}/amber"
 PAVE = (f"{GROUP}/pave_somatic", f"{GROUP}/pave_germline")
 ESVEE = f"{GROUP}/esvee"
 LINX = f"{GROUP}/linx"
+LINX_GERMLINE = f"{GROUP}/linx_germline"
 SAGE = (f"{GROUP}/sage_somatic", f"{GROUP}/sage_germline")
 PURPLE = f"{GROUP}/purple"
 CHECK = "check_ratios"
@@ -50,7 +51,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, CHECK}, attempts
     return attempts
 
 
@@ -128,6 +129,8 @@ def exercise(work):
         "germline_sv_vcf", "germline_sv_tbi",
         "linx_svs", "linx_clusters", "linx_links", "linx_breakends", "linx_fusions",
         "linx_drivers", "linx_driver_catalog",
+        "linx_germline_svs", "linx_germline_clusters", "linx_germline_links",
+        "linx_germline_breakends", "linx_germline_disruptions", "linx_germline_driver_catalog",
         "esvee_somatic_vcf", "esvee_somatic_tbi", "esvee_germline_vcf", "esvee_germline_tbi",
         "esvee_unfiltered_vcf", "esvee_unfiltered_tbi",
         "sage_somatic_vcf", "sage_somatic_tbi", "sage_germline_vcf", "sage_germline_tbi",
@@ -166,12 +169,19 @@ def exercise(work):
     for name in ("ensembl_protein_features.csv", "ensembl_trans_splice_data.csv", "fusions.csv"):
         source = work / "data" / name
         inputs[source] = digest(source)
-    first = run(35, GROUP)
+    first = run(38, GROUP)
     reports = []
     for suffix, column in (("fusion", "fivePrimeBreakendId"), ("breakend", "svId"),
                            ("svs", "vcfIdStart"), ("clusters", "clusterId"),
                            ("links", "chainId"), ("drivers", "eventType"), ("driver.catalog", "gene")):
         report = results / LINX / f"tumour.linx.{suffix}.tsv"
+        with report.open() as stream:
+            assert column in stream.readline().strip().split("\t"), report
+        reports.append(report)
+    for suffix, column in (("disruption", "positionStart"), ("breakend", "svId"),
+                           ("svs", "vcfIdStart"), ("clusters", "clusterId"),
+                           ("links", "chainId"), ("driver.catalog", "gene")):
+        report = results / LINX_GERMLINE / f"tumour.linx.germline.{suffix}.tsv"
         with report.open() as stream:
             assert column in stream.readline().strip().split("\t"), report
         reports.append(report)
@@ -192,7 +202,7 @@ def exercise(work):
             assert header.strip().split("\t")[-2:] == samples
         with gzip.open(index, "rb") as stream:
             assert stream.read(4) == b"TBI\x01"
-    assert all(first[name] for name in (*REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, GROUP))
+    assert all(first[name] for name in (*REDUX, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
@@ -242,8 +252,10 @@ def exercise(work):
     assert all(digest(path) == protected[path] for path in reports)
     interpreted = run(3, LINX, force=True)
     assert changed(repeated_fit, interpreted) == {LINX}
+    germline = run(3, LINX_GERMLINE, force=True)
+    assert changed(interpreted, germline) == {LINX_GERMLINE}
     assert all(report.stat().st_size for report in reports)
-    return {"linx_force": interpreted, "outputs": sorted(analysis.outputs),
+    return {"linx_germline_force": germline, "linx_force": interpreted, "outputs": sorted(analysis.outputs),
             "purple_segments": segments, "purple_force": refitted, "purple_repeat": repeated_fit,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
             "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
