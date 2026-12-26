@@ -2,17 +2,31 @@
 
 Analyze a matched tumor and normal Illumina whole-genome pair with gwflow.
 REDUX processes each CRAM independently. COBALT and AMBER profile the resulting
-indexed BAMs. SAGE calls somatic and germline variants in parallel, and
+indexed BAMs. BAMTOOLS measures coverage separately for each sample.
+SAGE calls somatic and germline variants in parallel, and
 PAVE annotates both sets. ESVEE calls structural variants. PURPLE integrates
 the calls with the profiles, and LINX interprets somatic and germline
 structural variants.
 
 ```text
-Paired CRAMs → REDUX × 2 ┬─ COBALT + AMBER ─────────┐
+Paired CRAMs → REDUX × 2 ┬─ BAMTOOLS × 2
+                         ├─ COBALT + AMBER ─────────┐
                          ├─ SAGE somatic  → PAVE ───┤
                          ├─ SAGE germline → PAVE ───┼─ PURPLE ┬─ LINX somatic → plots
                          └─ ESVEE ──────────────────┘        └─ LINX germline
 ```
+
+For versions published before the December 2026 renumbering, see the
+[release migration table](docs/pre-1.0-migration.md).
+
+## Upgrading to v0.8.0
+
+Every pair now runs HMF BamMetrics 1.6.1 on both REDUX alignments.
+Each sample contributes seven reports, including coverage of the driver genes.
+
+**Breaking change.** Add separate `tumor_bamtools` and `normal_bamtools`
+job budgets. Both tasks use the same BAMTOOLS image and reuse the existing
+reference, Ensembl tables, and driver panel.
 
 ## Upgrading to v0.7.3
 
@@ -132,14 +146,18 @@ analysis = gwf.task(
                    "amber": budget, "purple": budget,
                    "sage_somatic": budget, "sage_germline": budget,
                    "pave_somatic": budget, "pave_germline": budget, "esvee": budget,
+                   "tumor_bamtools": budget, "normal_bamtools": budget,
                    "linx": budget, "linx_germline": budget, "linx_visualize": budget},
-        images={"redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
+        images={"bamtools": "/shared/bamtools.sif",
+                "redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
                 "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
                 "sage": "/shared/sage.sif", "pave": "/shared/pave.sif",
                 "esvee": "/shared/esvee.sif", "linx": "/shared/linx.sif"},
     ),
     key="group_A",
 )
+tumor_summary = analysis.outputs["tumor_bamtools_summary"]
+normal_summary = analysis.outputs["normal_bamtools_summary"]
 ratios = analysis.outputs["read_depth_ratios"]
 frequencies = analysis.outputs["b_allele_frequencies"]
 fit = analysis.outputs["purity"]
@@ -202,12 +220,19 @@ COBALT profiles. The `linx_reportable_plots` ZIP contains the PNGs for
 ORANGE. It can be empty, as in this simulated example. The workflow
 omits nonreportable cluster plots and neoepitope reports.
 
-Use a unique Workflow key for each pair. Provide all 13 job budgets in
+Each BAMTOOLS task reads only its own REDUX BAM and index. Prefix each
+metric with `tumor_bamtools_` or `normal_bamtools_` to select an output.
+The seven metrics are `summary`, `coverage`, `flag_counts`, `frag_length`,
+`partition_stats`, `gene_coverage`, and `exon_coverage`. Genome-wide
+coverage uses a full GRCh38 denominator even for the chromosome 21
+example. Expect warnings about the missing chromosomes in that example.
+
+Use a unique Workflow key for each pair. Provide all 15 job budgets in
 `resources` as shown above. The example budgets are for small test inputs.
 Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
 fields are `account` and `queue`. The two REDUX jobs may run concurrently.
-The REDUX, COBALT, AMBER, SAGE, PAVE, ESVEE, PURPLE, and LINX development builds need absolute
+The REDUX, BAMTOOLS, COBALT, AMBER, SAGE, PAVE, ESVEE, PURPLE, and LINX development builds need absolute
 local SIF paths. Omit individual overrides to use the corresponding
 release builds' digest-pinned defaults.
 
@@ -215,7 +240,7 @@ release builds' digest-pinned defaults.
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, and `PURPLE_SIF` with absolute paths.
+`REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, and `PURPLE_SIF` with absolute paths.
 Start local workers in the
 example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
@@ -262,10 +287,14 @@ gwflow run "$group/linx_germline" --force
 gwflow wait "$group/linx_germline" --interval 2
 gwflow run "$group/linx_visualize" --force
 gwflow wait "$group/linx_visualize" --interval 2
+gwflow run "$group/tumor_bamtools" --force
+gwflow wait "$group/tumor_bamtools" --interval 2
+gwflow run "$group/normal_bamtools" --force
+gwflow wait "$group/normal_bamtools" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
-Cleanup preserves the original inputs and all 61 exposed files. The first
+Cleanup preserves the original inputs and all 75 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
@@ -276,6 +305,8 @@ annotations, as well as ESVEE. Forcing PURPLE refreshes those five tasks
 and the fit. Forcing PURPLE again reruns only the fit.
 Forcing either LINX annotation task reruns only that interpretation.
 Forcing the visualizer then rerenders only the reportable plots.
+Each BAMTOOLS selection refreshes only the requested sample once its
+REDUX alignment is available.
 Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
@@ -289,6 +320,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-genomics](https://github.com/MOMA-AUH/gwflow-genomics/tree/93ab96f2ad51f0f3775777e267810c114d98511f) | `93ab96f2ad51` | None |
 | [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/f7af0452b3cdca44a6fa632501486a98c9bb4beb) | `f7af0452b3cd` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
+| [gwflow-hmftools-bamtools](https://github.com/MOMA-AUH/gwflow-hmftools-bamtools/tree/70002c210524635a8aa87fb3fdfea893fe86344f) | `70002c210524` | `hmftools-bam-tools=1.6.1=hdfd78af_0` |
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
 | [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
@@ -305,6 +337,7 @@ scratch=$(mktemp -d)
 bash scripts/build-dependencies.sh .. "$scratch"
 export GWFLOW_LOCAL_CHANNEL="$scratch/shared"
 export REDUX_SIF="$scratch/redux/runtime.sif"
+export BAMTOOLS_SIF="$scratch/bamtools/runtime.sif"
 export COBALT_SIF="$scratch/cobalt/runtime.sif"
 export AMBER_SIF="$scratch/amber/runtime.sif"
 export SAGE_SIF="$scratch/sage/runtime.sif"
