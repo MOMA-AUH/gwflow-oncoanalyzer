@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gwflow-oncoanalyzer"
-version = "0.7.0"
+version = "0.7.1"
 description = "Analyze paired tumor and normal whole genomes with REDUX, COBALT, AMBER, SAGE, PAVE, ESVEE, PURPLE, and LINX"
 readme = "README.md"
 license = "MIT"
@@ -20,7 +20,7 @@ dependencies = [
     "gwflow-hmftools-pave==0.1.0",
     "gwflow-hmftools-esvee==0.1.0",
     "gwflow-hmftools-linx==0.1.0",
-    "gwflow-hmftools-purple==0.1.1",
+    "gwflow-hmftools-purple==0.1.2",
 ]
 
 [tool.setuptools.packages.find]
