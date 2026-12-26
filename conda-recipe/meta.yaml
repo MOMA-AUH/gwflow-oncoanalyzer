@@ -28,7 +28,7 @@ requirements:
     - gwflow-hmftools-sage ==0.1.0 py_0
     - gwflow-hmftools-pave ==0.1.0 py_0
     - gwflow-hmftools-esvee ==0.1.0 py_0
-    - gwflow-hmftools-linx ==0.1.0 py_0
+    - gwflow-hmftools-linx ==0.1.1 py_0
     - gwflow-hmftools-purple ==0.1.2 py_0
 
 test:
@@ -37,6 +37,7 @@ test:
   commands:
     - python -c "from inspect import Parameter, signature; from gwflow_oncoanalyzer import CramSample, ReduxReference, CobaltReference, PurpleReference, SagePanel, LinxAnnotations, oncoanalyzer; params = signature(oncoanalyzer).parameters; assert params['bwa_image'].default is None; assert all(params[k].default is Parameter.empty for k in ('redux_reference', 'cobalt_reference', 'amber_loci', 'purple_reference', 'sage_panel', 'sage_pon', 'driver_panel', 'linx_annotations', 'resources'))"
     - python -c "from gwflow_hmftools_purple import PurpleVariants; from importlib.metadata import version; assert version('gwflow-hmftools-purple') == '0.1.2'"
+    - python -c "from gwflow_hmftools_linx import linx, linx_germline"
     - python -c "import json; from importlib.resources import files; json.loads(files('gwflow_oncoanalyzer').joinpath('image-manifest.json').read_text())"
 
 about:
