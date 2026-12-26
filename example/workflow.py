@@ -22,7 +22,7 @@ def check_ratios(table):
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
 # All tools run. These variables only override their released images.
-images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools")
+images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee")
           if (key := f"{tool.upper()}_SIF") in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 analysis = gwf.task(
@@ -40,6 +40,7 @@ analysis = gwf.task(
                              "data/somatic.vcf", "data/germline.vcf"),
         sage_pon="data/pon.tsv",
         driver_panel="data/drivers.tsv",
+        qsee_cohort_percentiles="qsee.cohort.percentiles.tsv.gz",
         linx_annotations=LinxAnnotations(
             "data/ensembl_protein_features.csv", "data/ensembl_trans_splice_data.csv", "data/fusions.csv",
         ),
@@ -49,6 +50,7 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+quality_report = analysis.outputs["qsee_report_pdf"]
 quality_tables = {name: analysis.outputs[name] for name in (
     "tumor_redux_duplicate_frequency", "tumor_gc_medians", "normal_gc_medians", "esvee_discordant_stats",
 )}
