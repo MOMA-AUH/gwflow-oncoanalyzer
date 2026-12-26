@@ -200,10 +200,14 @@ def exercise(work):
     assert all(path.is_file() for path in alignments) and ratios.is_file()
     assert all(digest(path) == value for path, value in inputs.items())
     assert all(digest(path) == protected[path] for path in purple)
-    refitted = run(3, PURPLE, force=True)
-    assert changed(refreshed, refitted) == {PURPLE}
+    # Regenerating both alignments invalidated the calls used by PURPLE.
+    refitted = run(18, PURPLE, force=True)
+    assert changed(refreshed, refitted) == {*SAGE, *PAVE, ESVEE, PURPLE}
     assert check_purple(results / PURPLE) == segments
-    return {"outputs": sorted(analysis.outputs), "purple_segments": segments, "purple_force": refitted,
+    repeated_fit = run(3, PURPLE, force=True)
+    assert changed(refitted, repeated_fit) == {PURPLE}
+    assert check_purple(results / PURPLE) == segments
+    return {"purple_repeat": repeated_fit, "outputs": sorted(analysis.outputs), "purple_segments": segments, "purple_force": refitted,
             "paired_windows": paired_windows, "ratio_sha256": protected[ratios],
             "paired_sites": sites, "baf_sha256": protected[frequencies], "amber_force": refreshed,
             "initial": first, "after_cleanup": checked,

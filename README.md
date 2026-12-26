@@ -176,6 +176,8 @@ gwflow run "$group/amber" --force
 gwflow wait "$group/amber" --interval 2
 gwflow run "$group/purple" --force
 gwflow wait "$group/purple" --interval 2
+gwflow run "$group/purple" --force
+gwflow wait "$group/purple" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ```
 
@@ -185,7 +187,9 @@ requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. Forcing COBALT after cleanup regenerates
 both alignments. Forcing COBALT again or forcing AMBER reuses them.
 Each profiler selection leaves the other branch and the parent check alone.
-Forcing PURPLE after refreshing both profiles reruns only the fit.
+The regenerated alignments invalidate both SAGE calls and their PAVE
+annotations, as well as ESVEE. Forcing PURPLE refreshes those five tasks
+and the fit. Forcing PURPLE again reruns only the fit.
 Run the full Workflow again to refresh the parent.
 
 ## Build and test a checkout
