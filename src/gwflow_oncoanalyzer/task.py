@@ -8,15 +8,18 @@ from gwflow import CompositeTask, task_template
 from gwflow_genomics import BamSample, CramSample
 from gwflow_hmftools_amber import AmberReference, amber
 from gwflow_hmftools_bamtools import BamToolsReference, bamtools
+from gwflow_hmftools_chord import chord
 from gwflow_hmftools_cobalt import CobaltReference, cobalt
-from gwflow_hmftools_esvee import EsveeReference, esvee
+from gwflow_hmftools_cuppa import cuppa
+from gwflow_hmftools_esvee import EsveeAnnotations, EsveeReference, esvee
 from gwflow_hmftools_linx import LinxReference, linx, linx_germline, linx_visualize
 from gwflow_hmftools_orange import orange
-from gwflow_hmftools_pave import PaveReference, pave
+from gwflow_hmftools_pave import PaveAnnotations, PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple
 from gwflow_hmftools_qsee import qsee
 from gwflow_hmftools_redux import ReduxReference, redux
 from gwflow_hmftools_sage import SageReference, sage
+from gwflow_hmftools_sigs import sigs
 
 
 @dataclass(frozen=True)
@@ -72,11 +75,19 @@ def oncoanalyzer(
     driver_panel: str | Path,
     linx_annotations: LinxAnnotations,
     qsee_cohort_percentiles: str | Path,
+    msi_jitter_sites: str | Path,
+    pave_annotations: PaveAnnotations,
+    esvee_annotations: EsveeAnnotations,
+    signatures: str | Path,
+    cuppa_classifier: str | Path,
     resources: Mapping[str, Mapping],
     bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
-    """Analyze paired genomes and produce the QSEE quality assessment and ORANGE report."""
+    """Analyze paired genomes, assess quality, and report DNA interpretations.
+
+    Use a trusted GRCh38 CUPPA classifier. Deserializing a pickle can execute code.
+    """
     if not isinstance(tumor, CramSample) or not isinstance(normal, CramSample):
         raise TypeError("tumor and normal must each be a CramSample")
     if not isinstance(redux_reference, ReduxReference) or not isinstance(cobalt_reference, CobaltReference):
@@ -97,13 +108,21 @@ def oncoanalyzer(
         raise TypeError("linx_annotations must be LinxAnnotations")
     if bwa_image is not None and (not isinstance(bwa_image, (str, Path)) or not Path(bwa_image).name):
         raise ValueError("bwa_image must be a BWA-MEM reference index image path")
+    for key, path in (("msi_jitter_sites", msi_jitter_sites), ("signatures", signatures),
+                      ("cuppa_classifier", cuppa_classifier)):
+        if not isinstance(path, (str, Path)) or not Path(path).name:
+            raise ValueError(f"{key} must be a file path")
+    if not isinstance(pave_annotations, PaveAnnotations):
+        raise TypeError("pave_annotations must be PaveAnnotations")
+    if not isinstance(esvee_annotations, EsveeAnnotations):
+        raise TypeError("esvee_annotations must be EsveeAnnotations")
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
                 "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize",
-                "tumor_bamtools", "normal_bamtools", "qsee", "orange")
+                "tumor_bamtools", "normal_bamtools", "qsee", "chord", "sigs", "cuppa", "orange")
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
-    tools = ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee", "orange")
+    tools = ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee", "chord", "sigs", "cuppa", "orange")
     _check_keys("images", images, tools, required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
@@ -118,20 +137,31 @@ def oncoanalyzer(
         purple_reference.gene_data, purple_reference.trans_exon_data,
         linx_annotations.protein_features, linx_annotations.trans_splice_data,
         linx_annotations.known_fusions, qsee_cohort_percentiles,
+        msi_jitter_sites, signatures, cuppa_classifier,
+        pave_annotations.clinvar, pave_annotations.mappability,
+        *(pave_annotations.gnomad if isinstance(pave_annotations.gnomad, tuple) else (pave_annotations.gnomad,)),
+        pave_annotations.blocklist_regions, pave_annotations.blocklist_sites,
+        esvee_annotations.pon_breakends, esvee_annotations.pon_breakpoints, esvee_annotations.known_hotspots,
+        esvee_annotations.repeat_mask, esvee_annotations.unmap_regions,
+        *([esvee_annotations.decoy_image] if esvee_annotations.decoy_image is not None else []),
         *([bwa_image] if bwa_image is not None else []),
     ])
 
     def process(sample, alias):
         child = task.task(
-            redux(sample=sample, reference=redux_reference, resources=resources[alias],
+            redux(sample=sample, reference=redux_reference, msi_jitter_sites=msi_jitter_sites,
+                  resources=resources[alias],
                   image=images.get("redux")),
             alias=alias,
         )
         bam = BamSample(sample.sample_name, child.outputs["bam"], child.outputs["bai"])
-        return bam, child.outputs["duplicate_frequency"]
+        for key in ("bqr", "jitter_params", "ms_table"):
+            task.retain(f"{alias}_{key}", source=child.outputs[key])
+        return bam, child.outputs
 
-    tumor_bam, duplicate_frequency = process(tumor, "tumor_redux")
-    normal_bam, _ = process(normal, "normal_redux")
+    tumor_bam, tumor_redux = process(tumor, "tumor_redux")
+    normal_bam, normal_redux = process(normal, "normal_redux")
+    duplicate_frequency = tumor_redux["duplicate_frequency"]
     task.retain("tumor_redux_duplicate_frequency", source=duplicate_frequency)
     metrics_reference = BamToolsReference(
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
@@ -177,6 +207,7 @@ def oncoanalyzer(
         alias = f"sage_{mode}"
         calls = task.task(sage(
             tumor=tumor_bam, normal=normal_bam, mode=mode,
+            tumor_redux=tumor_redux, normal_redux=normal_redux,
             reference=SageReference(redux_reference.fasta, redux_reference.fai,
                                     redux_reference.sequence_dict, sage_panel.panel,
                                     sage_panel.high_confidence, hotspots),
@@ -187,6 +218,7 @@ def oncoanalyzer(
 
         annotation = task.task(pave(
             sample=tumor.sample_name, mode=mode, calls=calls.outputs, reference=pave_reference,
+            annotations=pave_annotations,
             pon=sage_pon if mode == "somatic" else None,
             resources=resources[f"pave_{mode}"], image=images.get("pave"),
         ), alias=f"pave_{mode}")
@@ -196,6 +228,7 @@ def oncoanalyzer(
 
     structural = task.task(esvee(
         tumor=tumor_bam, normal=normal_bam,
+        annotations=esvee_annotations,
         reference=EsveeReference(redux_reference.fasta, redux_reference.fai,
                                  redux_reference.sequence_dict, bwa_image),
         resources=resources["esvee"], image=images.get("esvee"),
@@ -259,6 +292,7 @@ def oncoanalyzer(
         normal=normal.sample_name,
         tumor_bamtools=alignment_metrics["tumor_bamtools"],
         normal_bamtools=alignment_metrics["normal_bamtools"],
+        tumor_redux=tumor_redux, normal_redux=normal_redux,
         tumor_duplicate_frequency=duplicate_frequency,
         cobalt=depth.outputs,
         esvee=structural.outputs,
@@ -271,9 +305,30 @@ def oncoanalyzer(
     for key, output in quality.outputs.items():
         task.retain(f"qsee_{key}", source=output)
 
+    hrd = task.task(chord(
+        tumor=tumor.sample_name, purple=fit.outputs,
+        fasta=redux_reference.fasta, fai=redux_reference.fai,
+        sequence_dict=redux_reference.sequence_dict,
+        resources=resources["chord"], image=images.get("chord"),
+    ))
+    allocations = task.task(sigs(
+        tumor=tumor.sample_name, purple=fit.outputs, signatures=signatures,
+        resources=resources["sigs"], image=images.get("sigs"),
+    ))
+    prediction = task.task(cuppa(
+        tumor=tumor.sample_name, purple=fit.outputs, linx=interpretations["linx"],
+        classifier=cuppa_classifier, resources=resources["cuppa"], image=images.get("cuppa"),
+    ))
+    for tool, child in (("chord", hrd), ("sigs", allocations), ("cuppa", prediction)):
+        for key, output in child.outputs.items():
+            task.retain(f"{tool}_{key}", source=output)
+
     report = task.task(orange(
         tumor=tumor.sample_name,
         normal=normal.sample_name,
+        chord_prediction=hrd.outputs["prediction"],
+        sig_allocation=allocations.outputs["allocation"],
+        cuppa=prediction.outputs,
         pipeline_version=_pipeline_version(),
         purple=fit.outputs,
         linx=interpretations["linx"],

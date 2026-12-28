@@ -5,7 +5,7 @@ from pathlib import Path
 
 from gwflow import Task, Workflow, shell, task_template
 from gwflow_oncoanalyzer import (
-    CobaltReference, CramSample, LinxAnnotations, PurpleReference,
+    CobaltReference, CramSample, EsveeAnnotations, LinxAnnotations, PaveAnnotations, PurpleReference,
     ReduxReference, SagePanel, oncoanalyzer,
 )
 
@@ -22,7 +22,7 @@ def check_ratios(table):
 
 profile = tomllib.loads(Path(__file__).with_name("profile.toml").read_text())
 # All tools run. These variables only override their released images.
-images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee", "orange")
+images = {tool: os.environ[key] for tool in ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee", "chord", "sigs", "cuppa", "orange")
           if (key := f"{tool.upper()}_SIF") in os.environ}
 gwf = Workflow(defaults={"cores": 1, "memory": "1g", "walltime": "00:10:00"})
 analysis = gwf.task(
@@ -38,6 +38,15 @@ analysis = gwf.task(
         ),
         sage_panel=SagePanel("data/panel.bed", "data/confidence.bed",
                              "data/somatic.vcf", "data/germline.vcf"),
+        msi_jitter_sites="data/sites.tsv.gz",
+        signatures="signatures.csv",
+        cuppa_classifier="test-classifier.pickle.gz",
+        pave_annotations=PaveAnnotations(
+            "data/clinvar.vcf", "data/map.bed", "data/gnomad.csv", "data/block.bed", "data/block.vcf",
+        ),
+        esvee_annotations=EsveeAnnotations(
+            "data/pon.bed", "data/pon.bedpe", "data/hotspots.bedpe", "data/repeats.fa", "data/unmap.tsv",
+        ),
         sage_pon="data/pon.tsv",
         driver_panel="data/drivers.tsv",
         qsee_cohort_percentiles="qsee.cohort.percentiles.tsv.gz",
@@ -50,6 +59,9 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+chord_prediction = analysis.outputs["chord_prediction"]
+signature_allocations = analysis.outputs["sigs_allocation"]
+cuppa_predictions = analysis.outputs["cuppa_predictions"]
 orange_pdf = analysis.outputs["orange_pdf"]
 orange_json = analysis.outputs["orange_json"]
 orange_bundle = analysis.outputs["orange_bundle"]

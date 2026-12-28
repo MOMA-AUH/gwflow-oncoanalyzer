@@ -13,6 +13,8 @@ SAGE calls somatic and germline variants in parallel, and
 PAVE annotates both sets. ESVEE calls structural variants. PURPLE integrates
 the calls with the profiles, and LINX interprets somatic and germline
 structural variants. QSEE assesses quality across both samples.
+CHORD estimates homologous recombination deficiency. SIGS fits mutational
+signatures, and CUPPA predicts tumor type using DNA features.
 
 ```text
 Paired CRAMs → REDUX × 2 ┬─ BAMTOOLS × 2
@@ -21,11 +23,29 @@ Paired CRAMs → REDUX × 2 ┬─ BAMTOOLS × 2
                          ├─ SAGE germline → PAVE ───┼─ PURPLE ┬─ LINX somatic → plots
                          └─ ESVEE ──────────────────┘        └─ LINX germline
 REDUX + BAMTOOLS + COBALT + ESVEE + PURPLE → QSEE
-PURPLE + LINX (somatic, germline, plots) + QSEE → ORANGE
+PURPLE → CHORD + SIGS
+PURPLE + LINX somatic → CUPPA
+PURPLE + LINX (somatic, germline, plots) + QSEE + CHORD + SIGS + CUPPA → ORANGE
 ```
 
 For versions published before the December 2026 renumbering, see the
 [release migration table](docs/pre-1.0-migration.md).
+
+## Upgrading to v0.11.0
+
+Paired DNA analyses now include CHORD, SIGS, and CUPPA results in the
+ORANGE research report. The workflow retains all eight interpretation
+outputs and six REDUX calibration tables. SAGE and QSEE use the paired
+calibration data, and PAVE and ESVEE consume additional annotation files.
+
+**Breaking change.** Add job budgets for `chord`, `sigs`, and `cuppa`.
+Supply `msi_jitter_sites`, `pave_annotations`, `esvee_annotations`,
+`signatures`, and a trusted `cuppa_classifier`. Pickled models can execute
+code. The example uses a test-only classifier, signature matrix, annotation
+records, and cohort percentiles. Its results have no scientific meaning.
+
+Use `0.11.0=py_1`. The retired pre-migration `0.11.0=py_0` corresponds
+to v0.7.3.
 
 ## Upgrading to v0.10.0
 
@@ -163,7 +183,7 @@ Alignments and indexes can also be named upstream Task outputs.
 ```python
 from gwflow import Workflow
 from gwflow_oncoanalyzer import (
-    CobaltReference, CramSample, LinxAnnotations, PurpleReference,
+    CobaltReference, CramSample, EsveeAnnotations, LinxAnnotations, PaveAnnotations, PurpleReference,
     ReduxReference, SagePanel, oncoanalyzer,
 )
 
@@ -179,6 +199,15 @@ analysis = gwf.task(
         purple_reference=PurpleReference("data/ensembl_gene_data.csv", "data/ensembl_trans_exon_data.csv"),
         sage_panel=SagePanel("data/panel.bed", "data/confidence.bed",
                              "data/somatic.vcf", "data/germline.vcf"),
+        msi_jitter_sites="data/sites.tsv.gz",
+        signatures="signatures.csv",
+        cuppa_classifier="test-classifier.pickle.gz",
+        pave_annotations=PaveAnnotations(
+            "data/clinvar.vcf", "data/map.bed", "data/gnomad.csv", "data/block.bed", "data/block.vcf",
+        ),
+        esvee_annotations=EsveeAnnotations(
+            "data/pon.bed", "data/pon.bedpe", "data/hotspots.bedpe", "data/repeats.fa", "data/unmap.tsv",
+        ),
         sage_pon="data/pon.tsv",
         bwa_image=None,  # Build a BWA-MEM index for this small fixture.
         driver_panel="data/drivers.tsv",
@@ -192,8 +221,10 @@ analysis = gwf.task(
                    "pave_somatic": budget, "pave_germline": budget, "esvee": budget,
                    "tumor_bamtools": budget, "normal_bamtools": budget,
                    "linx": budget, "linx_germline": budget, "linx_visualize": budget,
-                   "qsee": budget, "orange": budget},
-        images={"qsee": "/shared/qsee.sif", "orange": "/shared/orange.sif",
+                   "qsee": budget, "chord": budget, "sigs": budget,
+                   "cuppa": budget, "orange": budget},
+        images={"chord": "/shared/chord.sif", "sigs": "/shared/sigs.sif",
+                "cuppa": "/shared/cuppa.sif", "qsee": "/shared/qsee.sif", "orange": "/shared/orange.sif",
                 "bamtools": "/shared/bamtools.sif",
                 "redux": "/shared/redux.sif", "cobalt": "/shared/cobalt.sif",
                 "amber": "/shared/amber.sif", "purple": "/shared/purple.sif",
@@ -202,6 +233,9 @@ analysis = gwf.task(
     ),
     key="group_A",
 )
+chord_prediction = analysis.outputs["chord_prediction"]
+signature_allocations = analysis.outputs["sigs_allocation"]
+cuppa_predictions = analysis.outputs["cuppa_predictions"]
 orange_pdf = analysis.outputs["orange_pdf"]
 orange_json = analysis.outputs["orange_json"]
 orange_bundle = analysis.outputs["orange_bundle"]
@@ -232,8 +266,21 @@ Every pair requires an `esvee` job budget. ESVEE exposes `esvee_somatic_vcf`,
 Use a standard GRCh38 contig order. For real data supply a prebuilt BWA-MEM
 index as `bwa_image` matching the FASTA. When omitted, ESVEE builds the
 index in its working directory. Budget extra memory, time, and disk for this.
-The simulated chr21 pair has no structural calls. ESVEE omits cohort panels,
-hotspot, repeat-mask, decoy, and unmapping resources.
+The simulated chr21 pair has no structural calls. Supply Illumina cohort
+panels for single breakends (BED) and breakpoints (BEDPE), known hotspots
+(BEDPE), RepeatMasker annotations, and the unmapping TSV through
+`EsveeAnnotations`. A separate decoy index is optional. Only supply it if
+it matches your resources.
+
+Supply an HMF microsatellite sites TSV or TSV.gz for `msi_jitter_sites`.
+Both REDUX tasks retain `bqr`, `jitter_params`, and `ms_table`, prefixed
+with `tumor_redux_` or `normal_redux_`. Both SAGE modes use all six files.
+QSEE consumes each sample's BQR and microsatellite count tables.
+
+`PaveAnnotations` supplies ClinVar VCF and mappability BED to both modes.
+Pass a combined gnomAD frequency CSV or a tuple of 24 HMF chromosome CSVs
+in order (1 through 22, X, and Y) for somatic calls. The germline task
+uses the blocklist BED and VCF. Inspect FILTER on every call.
 
 Supply `amber_loci` as a GRCh38 candidate sites VCF (`.vcf` or `.vcf.gz`).
 AMBER uses the FASTA and FAI from `redux_reference`.
@@ -282,18 +329,30 @@ For QSEE, provide `qsee_cohort_percentiles` as a QSEE 1.0 cohort
 percentiles TSV.gz for comparable Illumina WGS data. The file in
 [the example](example/qsee.cohort.percentiles.tsv.gz) was trained on the
 simulated pair alone and is for testing only. Expect low genome-wide
-coverage warnings for both samples. This workflow skips base quality
-recalibration and microsatellite indel error analysis because the current
-REDUX step omits the corresponding inputs. Use `qsee_status` for the
+coverage warnings for both samples. Use `qsee_status` for the
 quality checks, `qsee_vis_data` for the plot data, and `qsee_report_pdf`
 or `qsee_report_png` for the rendered report.
 
+### DNA interpretation
+
+| Tool | Inputs | Retained results |
+| --- | --- | --- |
+| CHORD 2.1.2 | PURPLE somatic small and structural variant calls and the indexed FASTA | `chord_mutation_contexts`, `chord_prediction` |
+| SIGS 1.2.1 | PURPLE somatic small variants and a 96-row signature CSV | `sigs_snv_counts`, `sigs_allocation` |
+| CUPPA 2.5.1 | PURPLE calls, fit, and drivers, somatic LINX outputs, and a GRCh38 classifier | `cuppa_features`, `cuppa_predictions`, `cuppa_vis_data`, `cuppa_plot` |
+
+**Use only trusted CUPPA classifier files.** Loading a pickle can execute
+code. Verify its provenance before running the workflow. The simulated
+classifier was fitted with [HMF mock training tables](https://github.com/hartwigmedical/hmftools/tree/fea25c613fa509763dd358bd73c7c27f66e15caf/cuppa/src/main/python/pycuppa/resources/mock_data/training_data)
+and deliberately invented associations to exercise each plotting category.
+Its SHA-256 is `ddfa836ac266c03e2e134f9f91b6f3d243a60c6626052ab4101c9ce0022dabfe`.
+Use it only with the example. Expect an indeterminate CHORD status, empty
+SIGS allocations, and a simulated CUPPA prediction.
+
 [ORANGE 5.0.3](https://github.com/MOMA-AUH/gwflow-hmftools-orange)
 uses the PURPLE fit and plots, both LINX interpretations, the reportable
-LINX plot archive, and the QSEE PNG. A sample with no reportable LINX
-events has an empty input ZIP. This version omits RNA, CHORD, CUPPA,
-LILAC, PEACH, virus interpretation, and mutational signatures. Expect
-unavailable sections and a warning about the missing CUPPA plot.
+LINX plot archive, the QSEE PNG, and the three DNA interpretations.
+RNA, LILAC, PEACH, and virus interpretation remain outside this workflow.
 
 | Output | File | Contents |
 | --- | --- | --- |
@@ -305,7 +364,7 @@ In the bundle, use `versions.json` for the workflow version. ORANGE can
 write the upstream label `OA_V3_0` to its JSON `pipelineVersion` field.
 Plot paths starting with `/plot/` refer to the bundle's `plot/` directory.
 
-Use a unique Workflow key for each pair. Provide all 17 job budgets in
+Use a unique Workflow key for each pair. Provide all 20 job budgets in
 `resources` as shown above. The example budgets are for small test inputs.
 Set `cores`,
 `memory`, and `walltime` for each job. Optional Slurm
@@ -317,7 +376,8 @@ release builds' digest-pinned defaults.
 
 Use x86-64 Linux, Python 3.12, gwflow 1.2.1 or a later 1.x version,
 Apptainer, and the installed packages below. For local builds, export
-`REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, `QSEE_SIF`, `ORANGE_SIF`, and `PURPLE_SIF` with absolute paths.
+`REDUX_SIF`, `BAMTOOLS_SIF`, `COBALT_SIF`, `AMBER_SIF`, `SAGE_SIF`, `PAVE_SIF`, `ESVEE_SIF`, `LINX_SIF`, `QSEE_SIF`,
+`CHORD_SIF`, `SIGS_SIF`, `CUPPA_SIF`, `ORANGE_SIF`, and `PURPLE_SIF` with absolute paths.
 Start local workers in the
 example directory with `gwflow -b local workers -n 4 --max-memory 10g`
 in another terminal. Use an empty data directory location for preparation.
@@ -347,7 +407,7 @@ ls "results/$group/orange/"
 
 Open `tumour.orange.pdf` in the listed directory. Both samples have low
 coverage in this simulated example. The report bundle includes the eight
-PURPLE plots and the QSEE quality plot.
+PURPLE plots, the QSEE quality plot, and the CUPPA summary plot.
 
 ### Verify cleanup and selective reruns
 
@@ -386,13 +446,17 @@ gwflow run "$group/normal_bamtools" --force
 gwflow wait "$group/normal_bamtools" --interval 2
 gwflow run "$group/qsee" --force
 gwflow wait "$group/qsee" --interval 2
+for tool in chord sigs cuppa; do
+    gwflow run "$group/$tool" --force
+    gwflow wait "$group/$tool" --interval 2
+done
 gwflow run "$group/orange" --force
 gwflow wait "$group/orange" --interval 2
 cat "results/$group/purple/tumour.purple.qc"
 ls "results/$group/qsee/tumour.qsee.vis.report.pdf"
 ```
 
-Cleanup preserves the original inputs and all 86 exposed files. The first
+Cleanup preserves the original inputs and all 100 exposed files. The first
 full run computes only the [parent check](example/check_ratios.py). It
 requires at least one window with finite, positive ratios for both samples.
 The unchanged run submits no jobs. The retained files are enough to
@@ -409,28 +473,38 @@ Forcing either LINX annotation task reruns only that interpretation.
 Forcing the visualizer then rerenders only the reportable plots.
 Each BAMTOOLS selection refreshes only the requested sample once its
 REDUX alignment is available.
+After PURPLE and LINX have been refreshed, each interpretation can be
+regenerated independently. Rerun ORANGE to include updated results.
 Run the full Workflow again to refresh the parent.
+
+For a full-genome evaluation, see the [benchmark procedure](docs/benchmark.md)
+and [comparison script](scripts/compare-wgs.py). The integration fixture tests
+execution and file handling on simulated data.
 
 ## Build and test a checkout
 
 The recipe pins gwflow-hmftools-purple `0.1.3=py_0`, gwflow-hmftools-linx
-`0.1.2=py_0`, gwflow-hmftools-esvee `0.1.1=py_0`, and the remaining extensions
+`0.1.2=py_0`, ESVEE `0.1.2=py_0`,
+REDUX, SAGE, QSEE, PAVE, and ORANGE `0.1.1=py_0`, and the remaining extensions
 at `0.1.0=py_0`. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
 | Dependency | Commit | Tool in the dependency's image |
 | --- | --- | --- |
 | [gwflow-genomics](https://github.com/MOMA-AUH/gwflow-genomics/tree/93ab96f2ad51f0f3775777e267810c114d98511f) | `93ab96f2ad51` | None |
-| [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/f7af0452b3cdca44a6fa632501486a98c9bb4beb) | `f7af0452b3cd` | `hmftools-redux=2.0.7=hdfd78af_1` |
+| [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/4d6bc5d0a3f362920c08d9a60fb6e681f9dfe4c7) | `4d6bc5d0a3f3` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
 | [gwflow-hmftools-bamtools](https://github.com/MOMA-AUH/gwflow-hmftools-bamtools/tree/70002c210524635a8aa87fb3fdfea893fe86344f) | `70002c210524` | `hmftools-bam-tools=1.6.1=hdfd78af_0` |
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
-| [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/120b2fde0a5fb3a046236926a31a217cc718301d) | `120b2fde0a5f` | `hmftools-sage=5.0.2=hdfd78af_1` |
-| [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71) | `3d1889f92bdc` | `hmftools-pave=1.9.1=hdfd78af_1` |
-| [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/49cdfb0b68a499b5d26f8789b926f5ceee9dfa5d) | `49cdfb0b68a4` | `hmftools-esvee=2.0.1=hdfd78af_2` |
+| [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/cd439af147ac27f27b7b73d1db0e6a989b9992ca) | `cd439af147ac` | `hmftools-sage=5.0.2=hdfd78af_1` |
+| [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3a04121826b6dc7aa8488403ecf4eb3f58ee103e) | `3a04121826b6` | `hmftools-pave=1.9.1=hdfd78af_1` |
+| [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/97203034c595be2a24187bb5a5b9c988c320c493) | `97203034c595` | `hmftools-esvee=2.0.1=hdfd78af_2` |
 | [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/d6684d09a62116d6867be6038d9cb09996a71415) | `d6684d09a621` | `hmftools-linx=2.3.1=hdfd78af_1` |
-| [gwflow-hmftools-qsee](https://github.com/MOMA-AUH/gwflow-hmftools-qsee/tree/5549b93fca19915a40a13e6d338cbac454e29947) | `5549b93fca19` | `hmftools-qsee=1.0=hdfd78af_0` |
-| [gwflow-hmftools-orange](https://github.com/MOMA-AUH/gwflow-hmftools-orange/tree/b58dd1d3301561f418c700029d9d604b68e993c7) | `b58dd1d33015` | `hmftools-orange=5.0.3=hdfd78af_0` |
+| [gwflow-hmftools-chord](https://github.com/MOMA-AUH/gwflow-hmftools-chord/tree/80bb3cf0852dd63f4ecd527ffdf6bec7e178d607) | `80bb3cf0852d` | `hmftools-chord=2.1.2=hdfd78af_1` |
+| [gwflow-hmftools-sigs](https://github.com/MOMA-AUH/gwflow-hmftools-sigs/tree/75bec3a1f9cc7e3b07f7294daec0436b1193f49b) | `75bec3a1f9cc` | `hmftools-sigs=1.2.1=hdfd78af_2` |
+| [gwflow-hmftools-cuppa](https://github.com/MOMA-AUH/gwflow-hmftools-cuppa/tree/b8233a0df66d4957ee640bcf6afd53dcf220cfd0) | `b8233a0df66d` | `hmftools-cuppa=2.5.1=py311r42hdfd78af_1` |
+| [gwflow-hmftools-qsee](https://github.com/MOMA-AUH/gwflow-hmftools-qsee/tree/7c45c837c8dfab1da5e4cec56468d39191acd3e9) | `7c45c837c8df` | `hmftools-qsee=1.0=hdfd78af_0` |
+| [gwflow-hmftools-orange](https://github.com/MOMA-AUH/gwflow-hmftools-orange/tree/0a96c589223229a82cbdb24ca985a242cd447ad2) | `0a96c5892232` | `hmftools-orange=5.0.3=hdfd78af_0` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/620017313bee9d3e3ccec1bb6136f142f7dcc69f) | `620017313bee` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
@@ -450,6 +524,9 @@ export PAVE_SIF="$scratch/pave/runtime.sif"
 export ESVEE_SIF="$scratch/esvee/runtime.sif"
 export LINX_SIF="$scratch/linx/runtime.sif"
 export QSEE_SIF="$scratch/qsee/runtime.sif"
+export CHORD_SIF="$scratch/chord/runtime.sif"
+export SIGS_SIF="$scratch/sigs/runtime.sif"
+export CUPPA_SIF="$scratch/cuppa/runtime.sif"
 export ORANGE_SIF="$scratch/orange/runtime.sif"
 export PURPLE_SIF="$scratch/purple/runtime.sif"
 bash scripts/build-package.sh "$scratch/package"

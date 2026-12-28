@@ -82,3 +82,18 @@ walltime = "00:20:00"
 cores = 1
 memory = "4g"
 walltime = "00:20:00"
+
+[resources.chord]
+cores = 1
+memory = "3g"
+walltime = "00:20:00"
+
+[resources.sigs]
+cores = 1
+memory = "3g"
+walltime = "00:20:00"
+
+[resources.cuppa]
+cores = 1
+memory = "3g"
+walltime = "00:20:00"

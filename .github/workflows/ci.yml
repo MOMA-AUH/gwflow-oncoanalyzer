@@ -48,7 +48,7 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-redux
-          ref: f7af0452b3cdca44a6fa632501486a98c9bb4beb
+          ref: 4d6bc5d0a3f362920c08d9a60fb6e681f9dfe4c7
           path: .ci/gwflow-hmftools-redux
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -83,21 +83,21 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-esvee
-          ref: 49cdfb0b68a499b5d26f8789b926f5ceee9dfa5d
+          ref: 97203034c595be2a24187bb5a5b9c988c320c493
           path: .ci/gwflow-hmftools-esvee
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-pave
-          ref: 3d1889f92bdc3bbc7f8a818b4007b0be2c69fc71
+          ref: 3a04121826b6dc7aa8488403ecf4eb3f58ee103e
           path: .ci/gwflow-hmftools-pave
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-sage
-          ref: 120b2fde0a5fb3a046236926a31a217cc718301d
+          ref: cd439af147ac27f27b7b73d1db0e6a989b9992ca
           path: .ci/gwflow-hmftools-sage
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -110,15 +110,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
+          repository: MOMA-AUH/gwflow-hmftools-chord
+          ref: 80bb3cf0852dd63f4ecd527ffdf6bec7e178d607
+          path: .ci/gwflow-hmftools-chord
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
+          repository: MOMA-AUH/gwflow-hmftools-sigs
+          ref: 75bec3a1f9cc7e3b07f7294daec0436b1193f49b
+          path: .ci/gwflow-hmftools-sigs
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
+          repository: MOMA-AUH/gwflow-hmftools-cuppa
+          ref: b8233a0df66d4957ee640bcf6afd53dcf220cfd0
+          path: .ci/gwflow-hmftools-cuppa
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
           repository: MOMA-AUH/gwflow-hmftools-qsee
-          ref: 5549b93fca19915a40a13e6d338cbac454e29947
+          ref: 7c45c837c8dfab1da5e4cec56468d39191acd3e9
           path: .ci/gwflow-hmftools-qsee
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-orange
-          ref: b58dd1d3301561f418c700029d9d604b68e993c7
+          ref: 0a96c589223229a82cbdb24ca985a242cd447ad2
           path: .ci/gwflow-hmftools-orange
           persist-credentials: false
       - name: Build pinned dependencies and verify tool images
@@ -129,6 +150,9 @@ jobs:
           {
             echo "GWFLOW_LOCAL_CHANNEL=$RUNNER_TEMP/shared"
             echo "ORANGE_SIF=$RUNNER_TEMP/orange/runtime.sif"
+            echo "CHORD_SIF=$RUNNER_TEMP/chord/runtime.sif"
+            echo "SIGS_SIF=$RUNNER_TEMP/sigs/runtime.sif"
+            echo "CUPPA_SIF=$RUNNER_TEMP/cuppa/runtime.sif"
             echo "QSEE_SIF=$RUNNER_TEMP/qsee/runtime.sif"
             echo "REDUX_SIF=$RUNNER_TEMP/redux/runtime.sif"
             echo "SAGE_SIF=$RUNNER_TEMP/sage/runtime.sif"

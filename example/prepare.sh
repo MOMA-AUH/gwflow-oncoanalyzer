@@ -73,3 +73,29 @@ cat > fusions.csv <<'CSV'
 Type,FiveGene,ThreeGene,PubMedId,CancerTypes,KnownExonTranscript,KnownExonUpRange,KnownExonDownRange,HighImpactPromiscuous,Overrides
 KNOWN_PAIR,TEST21,TEST22,,,,,,FALSE,
 CSV
+
+# Derive example-only microsatellites and synthetic annotation records.
+python3 - <<'PYTHON'
+import gzip
+import re
+from pathlib import Path
+
+sequence = ''.join(Path("chr21.fa").read_text().splitlines()[1:])
+with gzip.open("sites.tsv.gz", "wt") as stream:
+    print("chromosome", "start", "end", "unit", sep="\t", file=stream)
+    for match in re.finditer(r"([ACGT]{1,4}?)\1{4,}", sequence):
+        print("chr21", match.start() + 1, match.end(), match[1], sep="\t", file=stream)
+data = Path(".")
+(data / "gnomad.csv").write_text("Chromosome,Position,Ref,Alt,Frequency\nchr21,50100,T,C,0.00001\n")
+(data / "map.bed").write_text("chr21\t0\t46709983\t0.99\n")
+(data / "block.bed").write_text("chr21\t1000\t1100\n")
+header = ("##fileformat=VCFv4.2\n##contig=<ID=chr21,length=46709983>\n"
+          "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+(data / "block.vcf").write_text(header + "chr21\t500\t.\tT\tC\t.\tPASS\t.\n")
+(data / "clinvar.vcf").write_text(header)
+(data / "pon.bed").write_text("chr21\t500\t501\t.\t5\t+\n")
+(data / "pon.bedpe").write_text("chr21\t500\t501\tchr21\t800\t801\t.\t5\t+\t-\n")
+(data / "hotspots.bedpe").write_text("chr21\t500\t501\tchr21\t800\t801\tTEST1_TEST2\t0\t+\t-\n")
+(data / "unmap.tsv").write_text("Chromosome\tPosStart\tPosEnd\tMaxDepth\nchr21\t2000\t2100\t500\n")
+(data / "repeats.fa").write_text("SW\nscore\n\n100 0 0 0 chr21 3000 3050 (0) + TEST LINE 1 50 (0) 1\n")
+PYTHON

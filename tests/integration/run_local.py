@@ -36,6 +36,10 @@ PLOTS = f"{GROUP}/linx_visualize"
 SAGE = (f"{GROUP}/sage_somatic", f"{GROUP}/sage_germline")
 PURPLE = f"{GROUP}/purple"
 QSEE = f"{GROUP}/qsee"
+CHORD = f"{GROUP}/chord"
+SIGS = f"{GROUP}/sigs"
+CUPPA = f"{GROUP}/cuppa"
+INTERPRETATION = (CHORD, SIGS, CUPPA)
 ORANGE = f"{GROUP}/orange"
 CHECK = "check_ratios"
 
@@ -58,7 +62,7 @@ def run(expected, *selectors, force=False):
     gwflow("wait", *selectors, "--interval", "2", "--timeout", "1200")
     rows = json.loads(gwflow("status", "*", "--json"))["tasks"]
     attempts = {row["name"]: row["attempt_id"] for row in rows}
-    assert attempts.keys() == {GROUP, *REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, ORANGE, CHECK}, attempts
+    assert attempts.keys() == {GROUP, *REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, *INTERPRETATION, ORANGE, CHECK}, attempts
     return attempts
 
 
@@ -178,9 +182,53 @@ def check_qsee(results):
         metrics = list(csv.DictReader(stream, delimiter="\t"))
     assert {r["SourceTool"] for r in metrics} == {"BAM_METRICS", "COBALT", "ESVEE", "PURPLE", "REDUX"}
     assert {(r["SampleId"], r["SampleType"]) for r in metrics} == {("tumour", "TUMOR"), ("normal", "NORMAL")}
+    for sample in ("tumour", "normal"):
+        features = {row["FeatureType"] for row in metrics if row["SampleId"] == sample}
+        assert {"BQR_PER_ORIG_QUAL", "MS_INDEL_ERROR_RATES", "MS_INDEL_ERROR_BIAS"} <= features
     assert pdf.read_bytes().startswith(b"%PDF-")
     assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     return [status, data, pdf, png]
+
+
+def check_calibration(results):
+    paths = []
+    for task, name in zip(REDUX, ("tumour", "normal"), strict=True):
+        for suffix in ("bqr.tsv", "jitter_params.tsv", "ms_table.tsv.gz"):
+            path = results / task / f"{name}.redux.{suffix}"
+            with (gzip.open if suffix.endswith(".gz") else open)(path, "rt") as stream:
+                assert next(stream).strip() and next(stream).strip(), path
+            paths.append(path)
+    return paths
+
+
+def check_interpretation(results):
+    contexts = results / CHORD / "tumour.chord.mutation_contexts.tsv"
+    prediction = results / CHORD / "tumour.chord.prediction.tsv"
+    allocation = results / SIGS / "tumour.sig.allocation.tsv"
+    counts = results / SIGS / "tumour.sig.snv_counts.csv"
+    features = results / CUPPA / "tumour.cuppa_data.tsv.gz"
+    summary = results / CUPPA / "tumour.cuppa.pred_summ.tsv"
+    data = results / CUPPA / "tumour.cuppa.vis_data.tsv"
+    plot = results / CUPPA / "tumour.cuppa.vis.png"
+    with contexts.open() as stream:
+        context, = csv.DictReader(stream, delimiter="\t")
+    assert context["sample_id"] == "tumour"
+    with prediction.open() as stream:
+        row, = csv.DictReader(stream, delimiter="\t")
+    assert row["sample"] == "tumour" and row["hr_status"] == "cannot_be_determined"
+    with counts.open() as stream:
+        buckets = list(csv.DictReader(stream))
+    assert len(buckets) == 96 and all(int(row["tumour"]) == 0 for row in buckets)
+    assert allocation.read_text().split() == ["signature", "allocation", "percent"]
+    with gzip.open(features, "rt") as stream:
+        assert any("event.trait" in line for line in stream)
+    with summary.open() as stream:
+        combined, = [r for r in csv.DictReader(stream, delimiter="\t") if r["clf_name"] == "dna_combined"]
+    assert combined["sample_id"] == "tumour" and 0 <= float(combined["pred_prob_1"]) <= 1
+    with data.open() as stream:
+        assert next(csv.DictReader(stream, delimiter="\t"))["sample_id"] == "tumour"
+    assert plot.read_bytes().startswith(b"\x89PNG")
+    return [contexts, prediction, allocation, counts, features, summary, data, plot]
 
 
 def check_orange(results):
@@ -198,7 +246,16 @@ def check_orange(results):
     assert plots["linxDriverPlots"] == []
     assert plots["qSeePlot"] == "/plot/tumour.qsee.vis.report.png"
     images = {path.lstrip("/") for path in plots.values() if isinstance(path, str)}
-    assert len(images) == 9
+    assert report["chord"]["hrStatus"] == "CANNOT_BE_DETERMINED"
+    assert report["sigAllocations"] == []
+    assert report["cuppa"]["mode"] == "WGS"
+    with (results / CUPPA / "tumour.cuppa.pred_summ.tsv").open() as stream:
+        top, = [r for r in csv.DictReader(stream, delimiter="\t") if r["clf_name"] == "dna_combined"]
+    predictions = report["cuppa"]["predictions"]
+    assert any(p["cancerType"] == top["pred_class_1"]
+               and abs(p["likelihood"] - float(top["pred_prob_1"])) < 1e-6 for p in predictions)
+    assert plots["cuppaSummaryPlot"] == "/plot/tumour.cuppa.vis.png"
+    assert len(images) == 10
     with ZipFile(bundle) as archive:
         assert set(archive.namelist()) == {pdf.name, data.name, "versions.json", "pipeline_version.txt", *images}
         assert archive.read(pdf.name) == pdf.read_bytes()
@@ -210,7 +267,10 @@ def check_orange(results):
         for package in ("gwflow", "gwflow-hmftools-orange"):
             assert versions[package] == version(package)
         for image in images:
-            source = results / QSEE if image == plots["qSeePlot"].lstrip("/") else results / PURPLE / "plot"
+            source = {
+                plots["qSeePlot"].lstrip("/"): results / QSEE,
+                plots["cuppaSummaryPlot"].lstrip("/"): results / CUPPA,
+            }.get(image, results / PURPLE / "plot")
             assert archive.read(image) == (source / Path(image).name).read_bytes()
     return [pdf, data, bundle]
 
@@ -220,6 +280,9 @@ def exercise(work):
     assert set(analysis.outputs) == {
         *(f"{role}_bamtools_{key}" for role in ("tumor", "normal") for key in METRICS),
         "read_depth_ratios", "b_allele_frequencies", "purity",
+        *(f"{role}_redux_{key}" for role in ("tumor", "normal") for key in ("bqr", "jitter_params", "ms_table")),
+        "chord_prediction", "chord_mutation_contexts", "sigs_allocation", "sigs_snv_counts",
+        "cuppa_features", "cuppa_predictions", "cuppa_vis_data", "cuppa_plot",
         "orange_pdf", "orange_json", "orange_bundle",
         "qsee_status", "qsee_vis_data", "qsee_report_pdf", "qsee_report_png",
         "tumor_redux_duplicate_frequency", "tumor_gc_medians", "normal_gc_medians", "esvee_discordant_stats",
@@ -259,21 +322,13 @@ def exercise(work):
     alignments = [results / task / f"{sample}.redux.bam{suffix}"
                   for task, sample in zip(REDUX, ("tumour", "normal"))
                   for suffix in ("", ".bai")]
-    originals = [work / "data" / f"{sample}.cram{suffix}"
-                 for sample in ("tumour", "normal") for suffix in ("", ".crai")]
-    originals.extend(work / "data" / f"ensembl_{name}_data.csv" for name in ("gene", "trans_exon"))
-    inputs = {path: digest(path) for path in [*originals, work / "chr21.test.vcf"]}
-    originals.extend(work / "data" / name for name in
-                     ("panel.bed", "confidence.bed", "somatic.vcf", "germline.vcf"))
-    inputs.update({p: digest(p) for p in originals})
-    inputs[work / "data/pon.tsv"] = digest(work / "data/pon.tsv")
-    inputs[work / "data/drivers.tsv"] = digest(work / "data/drivers.tsv")
-    for name in ("ensembl_protein_features.csv", "ensembl_trans_splice_data.csv", "fusions.csv"):
-        source = work / "data" / name
-        inputs[source] = digest(source)
-    cohort = work / "qsee.cohort.percentiles.tsv.gz"
-    inputs[cohort] = digest(cohort)
-    first = run(53, GROUP)
+    originals = [*sorted((work / "data").glob("*")), work / "chr21.test.vcf",
+                 work / "qsee.cohort.percentiles.tsv.gz", work / "signatures.csv",
+                 work / "test-classifier.pickle.gz"]
+    inputs = {path: digest(path) for path in originals if path.is_file()}
+    first = run(62, GROUP)
+    calibration = check_calibration(results)
+    interpretation = check_interpretation(results)
     final_report = check_orange(results)
     quality = check_qsee(results)
     metrics = check_metrics(results)
@@ -317,11 +372,11 @@ def exercise(work):
             assert header.strip().split("\t")[-2:] == samples
         with gzip.open(index, "rb") as stream:
             assert stream.read(4) == b"TBI\x01"
-    assert all(first[name] for name in (*REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, ORANGE, GROUP))
+    assert all(first[name] for name in (*REDUX, *BAMTOOLS, COBALT, AMBER, *SAGE, *PAVE, ESVEE, PURPLE, LINX, LINX_GERMLINE, PLOTS, QSEE, *INTERPRETATION, ORANGE, GROUP))
     assert first[CHECK] is None and not windows.exists()
     sites = check_frequencies(frequencies)
     segments = check_purple(results / PURPLE)
-    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics, *quality_tables, *quality, *final_report]}
+    protected = inputs | {path: digest(path) for path in [ratios, frequencies, *purple, *variants, *reports, *metrics, *quality_tables, *quality, *calibration, *interpretation, *final_report]}
     before = {path: digest(path) for path in [*alignments, *internal]}
 
     gwflow("clean", GROUP)
@@ -404,8 +459,15 @@ def exercise(work):
     updated = run(3, QSEE, force=True)
     assert changed(previous, updated) == {QSEE}
     check_qsee(results)
+    check_calibration(results)
+    previous = updated
+    for task in INTERPRETATION:
+        current = run(3, task, force=True)
+        assert changed(previous, current) == {task}
+        previous = current
+    check_interpretation(results)
     repeated_report = run(3, ORANGE, force=True)
-    assert changed(updated, repeated_report) == {ORANGE}
+    assert changed(previous, repeated_report) == {ORANGE}
     check_orange(results)
     assert all(digest(path) == value for path, value in inputs.items())
     return {"orange_force": rendered, "orange_repeat": repeated_report,
@@ -420,7 +482,8 @@ def exercise(work):
 
 
 def setup(work):
-    for name in ("workflow.py", "profile.toml", "check_ratios.py", "chr21.test.vcf", "qsee.cohort.percentiles.tsv.gz"):
+    for name in ("workflow.py", "profile.toml", "check_ratios.py", "chr21.test.vcf",
+                 "signatures.csv", "test-classifier.pickle.gz", "qsee.cohort.percentiles.tsv.gz"):
         shutil.copy(ROOT / "example" / name, work)
     subprocess.run(["bash", ROOT / "example/prepare.sh"], check=True)
     package = files("gwflow_oncoanalyzer")
@@ -428,7 +491,7 @@ def setup(work):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
-        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "BAMTOOLS_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF", "QSEE_SIF", "ORANGE_SIF")
+        "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "BAMTOOLS_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF", "QSEE_SIF", "CHORD_SIF", "SIGS_SIF", "CUPPA_SIF", "ORANGE_SIF")
                          if name in os.environ},
     }
 
