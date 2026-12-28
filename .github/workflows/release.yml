@@ -160,6 +160,9 @@ jobs:
             ${{ runner.temp }}/channel-test/fixture/fixture-evidence.json
             ${{ runner.temp }}/channel-test/fixture/results/oncoanalyzer__group_A/orange/tumour.orange.*
             ${{ runner.temp }}/channel-test/fixture/results/oncoanalyzer__group_A/qsee/tumour.qsee.*
+            ${{ runner.temp }}/channel-test/fixture/results/oncoanalyzer__group_A/chord/tumour.chord.*
+            ${{ runner.temp }}/channel-test/fixture/results/oncoanalyzer__group_A/sigs/tumour.sig.*
+            ${{ runner.temp }}/channel-test/fixture/results/oncoanalyzer__group_A/cuppa/tumour.cuppa*
             ${{ runner.temp }}/channel-test/environment.lock
           if-no-files-found: error
 
