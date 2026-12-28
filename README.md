@@ -492,19 +492,19 @@ following source revisions locally. Release testing uses the published builds.
 | Dependency | Commit | Tool in the dependency's image |
 | --- | --- | --- |
 | [gwflow-genomics](https://github.com/MOMA-AUH/gwflow-genomics/tree/93ab96f2ad51f0f3775777e267810c114d98511f) | `93ab96f2ad51` | None |
-| [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/4d6bc5d0a3f362920c08d9a60fb6e681f9dfe4c7) | `4d6bc5d0a3f3` | `hmftools-redux=2.0.7=hdfd78af_1` |
+| [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/198b2c8f568bbbd8f2ccf81fd9abe25b2d18eb92) | `198b2c8f568b` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
 | [gwflow-hmftools-bamtools](https://github.com/MOMA-AUH/gwflow-hmftools-bamtools/tree/70002c210524635a8aa87fb3fdfea893fe86344f) | `70002c210524` | `hmftools-bam-tools=1.6.1=hdfd78af_0` |
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
-| [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/cd439af147ac27f27b7b73d1db0e6a989b9992ca) | `cd439af147ac` | `hmftools-sage=5.0.2=hdfd78af_1` |
-| [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/3a04121826b6dc7aa8488403ecf4eb3f58ee103e) | `3a04121826b6` | `hmftools-pave=1.9.1=hdfd78af_1` |
-| [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/97203034c595be2a24187bb5a5b9c988c320c493) | `97203034c595` | `hmftools-esvee=2.0.1=hdfd78af_2` |
+| [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/b84c661fb60d4b948986461737feea68227a84dc) | `b84c661fb60d` | `hmftools-sage=5.0.2=hdfd78af_1` |
+| [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/56ba531347c203a9f2df67128f2aa038235318e6) | `56ba531347c2` | `hmftools-pave=1.9.1=hdfd78af_1` |
+| [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/6a63cfebb55b1f01323e756aa004fca87994c912) | `6a63cfebb55b` | `hmftools-esvee=2.0.1=hdfd78af_2` |
 | [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/d6684d09a62116d6867be6038d9cb09996a71415) | `d6684d09a621` | `hmftools-linx=2.3.1=hdfd78af_1` |
-| [gwflow-hmftools-chord](https://github.com/MOMA-AUH/gwflow-hmftools-chord/tree/80bb3cf0852dd63f4ecd527ffdf6bec7e178d607) | `80bb3cf0852d` | `hmftools-chord=2.1.2=hdfd78af_1` |
-| [gwflow-hmftools-sigs](https://github.com/MOMA-AUH/gwflow-hmftools-sigs/tree/75bec3a1f9cc7e3b07f7294daec0436b1193f49b) | `75bec3a1f9cc` | `hmftools-sigs=1.2.1=hdfd78af_2` |
-| [gwflow-hmftools-cuppa](https://github.com/MOMA-AUH/gwflow-hmftools-cuppa/tree/b8233a0df66d4957ee640bcf6afd53dcf220cfd0) | `b8233a0df66d` | `hmftools-cuppa=2.5.1=py311r42hdfd78af_1` |
-| [gwflow-hmftools-qsee](https://github.com/MOMA-AUH/gwflow-hmftools-qsee/tree/7c45c837c8dfab1da5e4cec56468d39191acd3e9) | `7c45c837c8df` | `hmftools-qsee=1.0=hdfd78af_0` |
-| [gwflow-hmftools-orange](https://github.com/MOMA-AUH/gwflow-hmftools-orange/tree/0a96c589223229a82cbdb24ca985a242cd447ad2) | `0a96c5892232` | `hmftools-orange=5.0.3=hdfd78af_0` |
+| [gwflow-hmftools-chord](https://github.com/MOMA-AUH/gwflow-hmftools-chord/tree/0592fbba9f4363db0b7c82882dd46d14d4d1e939) | `0592fbba9f43` | `hmftools-chord=2.1.2=hdfd78af_1` |
+| [gwflow-hmftools-sigs](https://github.com/MOMA-AUH/gwflow-hmftools-sigs/tree/5787c3555f270161d95aba48621a0d8de0df74ed) | `5787c3555f27` | `hmftools-sigs=1.2.1=hdfd78af_2` |
+| [gwflow-hmftools-cuppa](https://github.com/MOMA-AUH/gwflow-hmftools-cuppa/tree/50c019262dea477b34aafb045a32e4b72e1456c1) | `50c019262dea` | `hmftools-cuppa=2.5.1=py311r42hdfd78af_1` |
+| [gwflow-hmftools-qsee](https://github.com/MOMA-AUH/gwflow-hmftools-qsee/tree/2c73ecdef33d9081e9a3d6af7bf58ebe932f20d9) | `2c73ecdef33d` | `hmftools-qsee=1.0=hdfd78af_0` |
+| [gwflow-hmftools-orange](https://github.com/MOMA-AUH/gwflow-hmftools-orange/tree/9cf85b408cdc2d3261be42eda7f431e558ed85d1) | `9cf85b408cdc` | `hmftools-orange=5.0.3=hdfd78af_0` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/620017313bee9d3e3ccec1bb6136f142f7dcc69f) | `620017313bee` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with
