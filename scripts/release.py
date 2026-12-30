@@ -258,8 +258,7 @@ def render_notes(data, repo, source_ci, release_run):
 
 ## Install
 
-On x86-64 Linux, install the tested environment with
-`{PACKAGE}={data['version']}={data['build']}` and `gwflow=={MIN_GWFLOW}`.
+On x86-64 Linux, install the tested environment with `{PACKAGE}={data['version']}={data['build']}` and `gwflow=={MIN_GWFLOW}`.
 
 ```bash
 curl -fsSLO {url}/releases/download/{tag}/conda-linux-64.lock
