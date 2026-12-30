@@ -31,6 +31,30 @@ PURPLE + LINX (somatic, germline, plots) + QSEE + CHORD + SIGS + CUPPA → ORANG
 For versions published before the December 2026 renumbering, see the
 [release migration table](docs/pre-1.0-migration.md).
 
+## Upgrading to v0.11.1
+
+Both SAGE calls can use the GRCh38 HMF 3.0.1--3 bundle without borrowing
+`ActionableCodingPanel.38.bed` from an earlier release. To switch, remove
+the first BED argument and name the three remaining inputs.
+
+```python
+sage_panel = SagePanel(
+    high_confidence=high_confidence_bed,
+    somatic_hotspots=somatic_vcf,
+    germline_hotspots=germline_vcf,
+)
+```
+
+Keep the existing `driver_panel` and `purple_reference` arguments to
+`oncoanalyzer`. Both calls track `common/DriverGenePanel.38.tsv` and the
+`ensembl_gene_data.csv` and `ensembl_trans_exon_data.csv` files from
+`common/ensembl_data/`. Keep the separate high-confidence BED.
+
+Existing calls with an explicit `panel` BED, including four positional
+arguments, keep using that BED for SAGE. The driver TSV still serves the
+other tools. Switching panels can change the regions called. Only the
+germline call uses `-panel_only`.
+
 ## Upgrading to v0.11.0
 
 Paired DNA analyses now include CHORD, SIGS, and CUPPA results in the
@@ -197,8 +221,8 @@ analysis = gwf.task(
         cobalt_reference=CobaltReference("data/chr21.cnp", 38),
         amber_loci="chr21.test.vcf",
         purple_reference=PurpleReference("data/ensembl_gene_data.csv", "data/ensembl_trans_exon_data.csv"),
-        sage_panel=SagePanel("data/panel.bed", "data/confidence.bed",
-                             "data/somatic.vcf", "data/germline.vcf"),
+        sage_panel=SagePanel(high_confidence="data/high_confidence.bed",
+                             somatic_hotspots="data/somatic.vcf", germline_hotspots="data/germline.vcf"),
         msi_jitter_sites="data/sites.tsv.gz",
         signatures="signatures.csv",
         cuppa_classifier="test-classifier.pickle.gz",
@@ -386,7 +410,7 @@ The [preparation script](example/prepare.sh) downloads and verifies the
 [nf-core simulated CRAMs and reference](https://github.com/nf-core/test-datasets/tree/1714059f55170f2958e63979145c105ed0457acb/data/genomics/homo_sapiens)
 and the chr21 rows from [MorinLab's profile](https://www.bcgsc.ca/downloads/morinlab/hmftools-references/cobalt/GC_profile.1000bp.38.cnp).
 It also writes a synthetic Ensembl cache with one invented gene per
-chromosome because PURPLE looks up all 24 chromosomes. Use those files
+chromosome because SAGE and PURPLE look up all 24 chromosomes. Use those files
 only for the simulated example. The script uses Samtools 1.25 to store NM tags and build fresh indexes outside
 the Workflow. Run it once in the example directory.
 
@@ -483,9 +507,8 @@ execution and file handling on simulated data.
 
 ## Build and test a checkout
 
-The recipe pins gwflow-hmftools-purple `0.1.3=py_0`, gwflow-hmftools-linx
-`0.1.2=py_0`, ESVEE `0.1.2=py_0`,
-REDUX, SAGE, QSEE, PAVE, and ORANGE `0.1.1=py_0`, and the remaining extensions
+The recipe pins gwflow-hmftools-purple `0.1.3=py_0`, LINX, ESVEE, and
+SAGE `0.1.2=py_0`, REDUX, QSEE, PAVE, and ORANGE `0.1.1=py_0`, and the remaining extensions
 at `0.1.0=py_0`. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
@@ -496,7 +519,7 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
 | [gwflow-hmftools-bamtools](https://github.com/MOMA-AUH/gwflow-hmftools-bamtools/tree/70002c210524635a8aa87fb3fdfea893fe86344f) | `70002c210524` | `hmftools-bam-tools=1.6.1=hdfd78af_0` |
 | [gwflow-hmftools-amber](https://github.com/MOMA-AUH/gwflow-hmftools-amber/tree/433113ae26d31dd75172c5b8940ee2e995b069a5) | `433113ae26d3` | `hmftools-amber=4.3=hdfd78af_1` |
-| [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/b84c661fb60d4b948986461737feea68227a84dc) | `b84c661fb60d` | `hmftools-sage=5.0.2=hdfd78af_1` |
+| [gwflow-hmftools-sage](https://github.com/MOMA-AUH/gwflow-hmftools-sage/tree/0c1c08caf2b96e4e4ef29fa46f6efaa880de9080) | `0c1c08caf2b9` | `hmftools-sage=5.0.2=hdfd78af_1` |
 | [gwflow-hmftools-pave](https://github.com/MOMA-AUH/gwflow-hmftools-pave/tree/56ba531347c203a9f2df67128f2aa038235318e6) | `56ba531347c2` | `hmftools-pave=1.9.1=hdfd78af_1` |
 | [gwflow-hmftools-esvee](https://github.com/MOMA-AUH/gwflow-hmftools-esvee/tree/6a63cfebb55b1f01323e756aa004fca87994c912) | `6a63cfebb55b` | `hmftools-esvee=2.0.1=hdfd78af_2` |
 | [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/d6684d09a62116d6867be6038d9cb09996a71415) | `d6684d09a621` | `hmftools-linx=2.3.1=hdfd78af_1` |

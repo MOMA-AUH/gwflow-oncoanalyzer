@@ -10,8 +10,8 @@ build_dependency() {
     bash "$sources/$package/scripts/build-package.sh" "$GWFLOW_LOCAL_CHANNEL/noarch"
     local version=0.1.0
     case "$package" in
-        gwflow-hmftools-redux|gwflow-hmftools-sage|gwflow-hmftools-qsee|gwflow-hmftools-pave|gwflow-hmftools-orange) version=0.1.1 ;;
-        gwflow-hmftools-esvee|gwflow-hmftools-linx) version=0.1.2 ;;
+        gwflow-hmftools-redux|gwflow-hmftools-qsee|gwflow-hmftools-pave|gwflow-hmftools-orange) version=0.1.1 ;;
+        gwflow-hmftools-esvee|gwflow-hmftools-linx|gwflow-hmftools-sage) version=0.1.2 ;;
         gwflow-hmftools-purple) version=0.1.3 ;;
     esac
     test -f "$GWFLOW_LOCAL_CHANNEL/noarch/$package-$version-py_0.conda"
