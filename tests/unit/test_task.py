@@ -1,5 +1,6 @@
 import gzip
 import runpy
+import shlex
 import tempfile
 import tomllib
 import unittest
@@ -83,7 +84,8 @@ def arguments():
         cobalt_reference=CobaltReference("profile.cnp", 38),
         amber_loci=Path("sites.vcf"),
         purple_reference=PurpleReference("cache/genes.csv", "cache/transcripts.csv"),
-        sage_panel=SagePanel("panel.bed", "high.bed", "somatic.vcf", "germline.vcf"),
+        sage_panel=SagePanel(high_confidence="high.bed", somatic_hotspots="somatic.vcf",
+                             germline_hotspots="germline.vcf"),
         msi_jitter_sites="data/sites.tsv.gz",
         signatures="signatures.csv",
         cuppa_classifier="test-classifier.pickle.gz",
@@ -106,6 +108,15 @@ def build(**changes):
     return oncoanalyzer(**(arguments() | changes))
 
 
+def variant_targets(**changes):
+    # Inspect the real Tasks passed to gwflow at registration.
+    with patch.object(CompositeTask, "task", autospec=True, side_effect=CompositeTask.task) as register:
+        pair = build(**changes)
+    return pair, {call.kwargs["alias"]: call.args[1].targets["process"]
+                  for call in register.call_args_list
+                  if call.kwargs.get("alias", "").startswith(("sage_", "pave_"))}
+
+
 @task_template
 def mapping():
     task = Task(inputs=[])
@@ -117,6 +128,62 @@ def mapping():
 
 
 class CompositeTests(unittest.TestCase):
+    def test_sage_shares_driver_inputs_and_passes_both_indexed_calls_to_pave(self):
+        pair, targets = variant_targets()
+        self.assertNotIn("panel.bed", pair.inputs)
+        for mode, first, second in (("somatic", "Case-T", "Case-N"), ("germline", "Case-N", "Case-T")):
+            target = targets[f"sage_{mode}"]
+            staged = target.stage_as
+            files = {key: value for key, value in staged.items() if isinstance(value, (str, Path))}
+            self.assertEqual(files, {
+                "reference.fa": "ref.fa", "reference.fa.fai": "ref.fai", "reference.dict": "ref.dict",
+                "hotspots.vcf": f"{mode}.vcf", "high_confidence.bed": "high.bed",
+                "DriverGenePanel.38.tsv": "drivers.tsv",
+                "ensembl_data/ensembl_gene_data.csv": "cache/genes.csv",
+                "ensembl_data/ensembl_trans_exon_data.csv": "cache/transcripts.csv",
+            })
+            self.assertCountEqual(target.inputs, staged.values())
+            for role, sample in (("tumor", "Case-T"), ("normal", "Case-N")):
+                for key, suffix in (("bqr", "tsv"), ("jitter_params", "tsv"), ("ms_table", "tsv.gz")):
+                    table = staged[f"redux/{sample}.redux.{key}.{suffix}"]
+                    self.assertEqual((table.task_name, table.name), (f"{role}_redux", key))
+            cmd = shlex.split(target.spec)
+            for flag, value in (("-tumor", first), ("-reference", second), ("-jitter_bqr_dir", "redux/"),
+                                ("-driver_gene_panel", "DriverGenePanel.38.tsv"),
+                                ("-ensembl_data_dir", "ensembl_data"), ("-hotspots", "hotspots.vcf"),
+                                ("-high_confidence_bed", "high_confidence.bed")):
+                self.assertEqual(cmd[cmd.index(flag) + 1], value)
+            self.assertNotIn("-panel_bed", cmd)
+            self.assertEqual("-germline" in cmd, mode == "germline")
+            self.assertEqual("-panel_only" in cmd, mode == "germline")
+            pave = targets[f"pave_{mode}"]
+            for key, path in (("vcf", "calls.vcf.gz"), ("tbi", "calls.vcf.gz.tbi")):
+                call = pave.stage_as[path]
+                self.assertEqual((call.task_name, call.name), (f"sage_{mode}", key))
+
+    def test_sage_explicit_bed_preserves_legacy_calls(self):
+        pair, targets = variant_targets(sage_panel=SagePanel("legacy.bed", "high.bed", "s.vcf", "g.vcf"))
+        self.assertIn("legacy.bed", pair.inputs)
+        self.assertIn("drivers.tsv", pair.inputs)
+        for mode in ("somatic", "germline"):
+            target = targets[f"sage_{mode}"]
+            self.assertEqual(target.stage_as["panel.bed"], "legacy.bed")
+            self.assertIn("legacy.bed", target.inputs)
+            self.assertTrue({"drivers.tsv", "cache/genes.csv", "cache/transcripts.csv"}.isdisjoint(target.inputs))
+            self.assertIn("-panel_bed panel.bed", target.spec)
+            self.assertNotIn("-driver_gene_panel", target.spec)
+            self.assertNotIn("-ensembl_data_dir", target.spec)
+
+    def test_sage_requires_high_confidence_and_both_hotspots(self):
+        files = dict(high_confidence="high.bed", somatic_hotspots="s.vcf", germline_hotspots="g.vcf")
+        for field in files:
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                SagePanel(**(files | {field: None}))
+        for field in ("panel", *files):
+            for value in ("", " ", Path("."), 42):
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
+                    SagePanel(**(files | {field: value}))
+
     def test_all_reference_arguments_are_required(self):
         for name in ("redux_reference", "cobalt_reference", "amber_loci", "purple_reference", "sage_panel", "sage_pon", "driver_panel", "linx_annotations", "qsee_cohort_percentiles",
                      "signatures", "msi_jitter_sites", "pave_annotations", "esvee_annotations", "cuppa_classifier"):
@@ -174,7 +241,7 @@ class CompositeTests(unittest.TestCase):
         self.assertCountEqual(pair.inputs, ["T.cram", "T.crai", "N.cram", "N.crai",
                                             "ref.fa", "ref.fai", "ref.dict", "profile.cnp",
                                             Path("sites.vcf"), "cache/genes.csv", "cache/transcripts.csv",
-                                            "panel.bed", "high.bed", "somatic.vcf", "germline.vcf", "pon.tsv", "drivers.tsv",
+                                            "high.bed", "somatic.vcf", "germline.vcf", "pon.tsv", "drivers.tsv",
                                             "proteins.csv", "splice.csv", "fusions.csv", Path("cohort.tsv.gz"),
                                             "data/sites.tsv.gz", "signatures.csv", "test-classifier.pickle.gz",
                                             "data/map.bed", "data/gnomad.csv", "data/clinvar.vcf",

@@ -26,7 +26,7 @@ prepare_sample() {
 prepare_sample test normal
 prepare_sample test2 tumour
 
-# PURPLE looks up all 24 chromosomes, even for this chr21-only fixture.
+# SAGE and PURPLE look up all 24 chromosomes, even for this chr21-only fixture.
 # These invented genes and transcripts are for the simulated example only.
 python3 - <<'PYTHON'
 from pathlib import Path
@@ -43,8 +43,7 @@ Path('ensembl_trans_exon_data.csv').write_text('\n'.join(exons) + '\n')
 PYTHON
 
 # Example intervals and hotspot lists only. The simulated pair may yield empty VCFs.
-printf 'chr21\t25763000\t46120000\n' > panel.bed
-printf 'chr21\t25000000\t46200000\n' > confidence.bed
+printf 'chr21\t25000000\t46200000\n' > high_confidence.bed
 head -n 6 ../chr21.test.vcf > somatic.vcf
 sed '3,6d' ../chr21.test.vcf > germline.vcf
 

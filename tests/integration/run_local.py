@@ -70,6 +70,25 @@ def changed(before, after):
     return {name for name in after if after[name] != before[name]}
 
 
+def check_sage_inputs(data):
+    def actions():
+        rows = json.loads(gwflow("status", *SAGE, "--json"))["tasks"]
+        return {row["name"]: row["next_action"] for row in rows}
+
+    reusable = dict.fromkeys(SAGE, "reuse")
+    assert actions() == reusable
+    for name in ("drivers.tsv", "ensembl_gene_data.csv", "ensembl_trans_exon_data.csv"):
+        path = data / name
+        # Restore the original file and timestamps before checking the next input.
+        original = path.rename(path.with_suffix(".original"))
+        try:
+            path.write_bytes(original.read_bytes() + b"\n")
+            assert actions() == dict.fromkeys(SAGE, "run"), name
+        finally:
+            original.replace(path)
+        assert actions() == reusable, name
+
+
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -327,6 +346,7 @@ def exercise(work):
                  work / "test-classifier.pickle.gz"]
     inputs = {path: digest(path) for path in originals if path.is_file()}
     first = run(62, GROUP)
+    check_sage_inputs(work / "data")
     calibration = check_calibration(results)
     interpretation = check_interpretation(results)
     final_report = check_orange(results)
@@ -486,11 +506,15 @@ def setup(work):
                  "signatures.csv", "test-classifier.pickle.gz", "qsee.cohort.percentiles.tsv.gz"):
         shutil.copy(ROOT / "example" / name, work)
     subprocess.run(["bash", ROOT / "example/prepare.sh"], check=True)
+    data = work / "data"
+    assert (data / "high_confidence.bed").is_file()
+    assert not list(data.glob("panel.bed*")) and not list(data.glob("ActionableCodingPanel*.bed*"))
     package = files("gwflow_oncoanalyzer")
     assert Path(package).resolve().is_relative_to(Path(sys.prefix).resolve())
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-oncoanalyzer"),
+        "sage": version("gwflow-hmftools-sage"),
         "local_images": {name: digest(Path(os.environ[name])) for name in ("REDUX_SIF", "BAMTOOLS_SIF", "COBALT_SIF", "AMBER_SIF", "SAGE_SIF", "PAVE_SIF", "ESVEE_SIF", "LINX_SIF", "PURPLE_SIF", "QSEE_SIF", "CHORD_SIF", "SIGS_SIF", "CUPPA_SIF", "ORANGE_SIF")
                          if name in os.environ},
     }

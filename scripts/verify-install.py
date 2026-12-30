@@ -26,7 +26,7 @@ for name in ("gwflow-genomics", "gwflow-hmftools-redux", "gwflow-hmftools-cobalt
     dependency = json.loads(path.read_text())
     expected = {
         "gwflow-hmftools-redux": "0.1.1",
-        "gwflow-hmftools-sage": "0.1.1",
+        "gwflow-hmftools-sage": "0.1.2",
         "gwflow-hmftools-pave": "0.1.1",
         "gwflow-hmftools-orange": "0.1.1",
         "gwflow-hmftools-qsee": "0.1.1",

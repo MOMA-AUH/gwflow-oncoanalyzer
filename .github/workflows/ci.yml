@@ -97,7 +97,7 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-sage
-          ref: b84c661fb60d4b948986461737feea68227a84dc
+          ref: 0c1c08caf2b96e4e4ef29fa46f6efaa880de9080
           path: .ci/gwflow-hmftools-sage
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

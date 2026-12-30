@@ -1,6 +1,6 @@
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from importlib.metadata import version
 from pathlib import Path
 
@@ -24,12 +24,21 @@ from gwflow_hmftools_sigs import sigs
 
 @dataclass(frozen=True)
 class SagePanel:
-    """Panel and high-confidence BEDs with mode-specific GRCh38 hotspot VCFs."""
+    """GRCh38 confidence intervals and hotspot VCFs. Omit panel to use the shared driver TSV."""
 
-    panel: str | Path
-    high_confidence: str | Path
-    somatic_hotspots: str | Path
-    germline_hotspots: str | Path
+    # Keep the optional BED first for existing four-argument callers.
+    panel: str | Path | None = None
+    high_confidence: str | Path | None = None
+    somatic_hotspots: str | Path | None = None
+    germline_hotspots: str | Path | None = None
+
+    def __post_init__(self):
+        for field in fields(self):
+            value = getattr(self, field.name)
+            if field.name == "panel" and value is None:
+                continue
+            if not isinstance(value, (str, Path)) or not Path(value).name.strip():
+                raise ValueError(f"{field.name} requires a file path")
 
 
 @dataclass(frozen=True)
@@ -132,7 +141,7 @@ def oncoanalyzer(
         tumor.cram, tumor.crai, normal.cram, normal.crai,
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
         cobalt_reference.gc_profile, amber_loci,
-        sage_panel.panel, sage_panel.high_confidence,
+        *([sage_panel.panel] if sage_panel.panel is not None else []), sage_panel.high_confidence,
         sage_panel.somatic_hotspots, sage_panel.germline_hotspots, sage_pon, driver_panel,
         purple_reference.gene_data, purple_reference.trans_exon_data,
         linx_annotations.protein_features, linx_annotations.trans_splice_data,
@@ -202,6 +211,11 @@ def oncoanalyzer(
         purple_reference.gene_data, purple_reference.trans_exon_data,
     )
     annotated = {}
+    if sage_panel.panel is None:
+        panel_inputs = dict(driver_panel=driver_panel, gene_data=purple_reference.gene_data,
+                            trans_exon_data=purple_reference.trans_exon_data)
+    else:
+        panel_inputs = dict(panel=sage_panel.panel)
     for mode, hotspots in (("somatic", sage_panel.somatic_hotspots),
                            ("germline", sage_panel.germline_hotspots)):
         alias = f"sage_{mode}"
@@ -209,8 +223,8 @@ def oncoanalyzer(
             tumor=tumor_bam, normal=normal_bam, mode=mode,
             tumor_redux=tumor_redux, normal_redux=normal_redux,
             reference=SageReference(redux_reference.fasta, redux_reference.fai,
-                                    redux_reference.sequence_dict, sage_panel.panel,
-                                    sage_panel.high_confidence, hotspots),
+                                    redux_reference.sequence_dict, high_confidence=sage_panel.high_confidence,
+                                    hotspots=hotspots, **panel_inputs),
             resources=resources[alias], image=images.get("sage"),
         ), alias=alias)
         for name, output in calls.outputs.items():
