@@ -18,8 +18,12 @@ dependencies:
   - gwflow-hmftools-linx=0.1.2=py_0
   - gwflow-hmftools-chord=0.1.0=py_0
   - gwflow-hmftools-sigs=0.1.0=py_0
-  - gwflow-hmftools-cuppa=0.1.0=py_0
+  - gwflow-hmftools-peach=0.1.0=py_0
+  - gwflow-hmftools-lilac=0.1.0=py_0
+  - gwflow-hmftools-virusbreakend=0.1.0=py_0
+  - gwflow-hmftools-virusinterpreter=0.1.0=py_0
+  - gwflow-hmftools-cuppa=0.1.1=py_0
   - gwflow-hmftools-qsee=0.1.1=py_0
-  - gwflow-hmftools-orange=0.1.1=py_0
+  - gwflow-hmftools-orange=0.1.2=py_0
   - gwflow-hmftools-purple=0.1.3=py_0
   - conda-build

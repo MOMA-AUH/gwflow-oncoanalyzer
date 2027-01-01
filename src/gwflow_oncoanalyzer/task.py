@@ -14,6 +14,10 @@ from gwflow_hmftools_cuppa import cuppa
 from gwflow_hmftools_esvee import EsveeAnnotations, EsveeReference, esvee
 from gwflow_hmftools_linx import LinxReference, linx, linx_germline, linx_visualize
 from gwflow_hmftools_orange import orange
+from gwflow_hmftools_peach import peach
+from gwflow_hmftools_lilac import lilac
+from gwflow_hmftools_virusbreakend import virusbreakend
+from gwflow_hmftools_virusinterpreter import virusinterpreter
 from gwflow_hmftools_pave import PaveAnnotations, PaveReference, pave
 from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple
 from gwflow_hmftools_qsee import qsee
@@ -48,6 +52,38 @@ class LinxAnnotations:
     protein_features: str | Path
     trans_splice_data: str | Path
     known_fusions: str | Path
+
+
+_DNA_TOOLS = ("peach", "lilac", "virusbreakend", "virusinterpreter")
+
+
+@dataclass(frozen=True)
+class DnaReportingReference:
+    """HMF misc directory and matching GRIDSS index directory for the supplied FASTA."""
+
+    misc: str | Path
+    gridss_index: str | Path
+
+    def files(self, fasta):
+        root = Path(self.misc)
+        db = root / "virusbreakend"
+        database = {p.relative_to(db).as_posix(): p for p in sorted(db.rglob("*")) if p.is_file()}
+        index = {suffix: Path(self.gridss_index) / f"{Path(fasta).name}.{suffix}"
+                 for suffix in ("amb", "ann", "bwt", "pac", "sa", "gridsscache", "img")}
+        hla = {name: root / "lilac" / name for name in (
+            "hla.38.bed", "hla_ref_aminoacid_sequences.csv", "hla_ref_nucleotide_sequences.csv",
+            "lilac_allele_frequencies.csv")}
+        files = {
+            "haplotypes": root / "peach/haplotypes.38.tsv",
+            "functions": root / "peach/haplotype_functions.38.tsv",
+            "drugs": root / "peach/peach_drugs.38.tsv",
+            "taxonomy": root / "virusinterpreter/taxonomy_db.tsv",
+            "reporting": root / "virusinterpreter/virus_reporting_db.tsv",
+            "blacklist": root / "virusinterpreter/virus_blacklisting_db.tsv",
+        }
+        if not database:
+            raise ValueError(f"No VIRUSBreakend database files in {db}")
+        return files, hla, index, database
 
 
 def _check_keys(name, values, keys, *, required):
@@ -90,6 +126,8 @@ def oncoanalyzer(
     signatures: str | Path,
     cuppa_classifier: str | Path,
     resources: Mapping[str, Mapping],
+    dna_reporting: DnaReportingReference | None = None,
+    primary_tumor_location: str | None = None,
     bwa_image: str | Path | None = None,
     images: Mapping[str, str | Path] | None = None,
 ) -> CompositeTask:
@@ -128,16 +166,29 @@ def oncoanalyzer(
     analyses = ("cobalt", "amber", "purple", "sage_somatic", "sage_germline",
                 "pave_somatic", "pave_germline", "esvee", "linx", "linx_germline", "linx_visualize",
                 "tumor_bamtools", "normal_bamtools", "qsee", "chord", "sigs", "cuppa", "orange")
+    extra_files = []
+    if dna_reporting is not None:
+        if not isinstance(dna_reporting, DnaReportingReference):
+            raise TypeError("dna_reporting must be DnaReportingReference")
+        files, hla, index, database = dna_reporting.files(redux_reference.fasta)
+        extra_files = [*files.values(), *hla.values(), *index.values(), *database.values()]
+        analyses += _DNA_TOOLS
     _check_keys("resources", resources, ("tumor_redux", "normal_redux", *analyses), required=True)
     if images is None:
         images = {}
     tools = ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee", "chord", "sigs", "cuppa", "orange")
+    if dna_reporting is not None:
+        tools += _DNA_TOOLS
+        for name in _DNA_TOOLS:
+            if name not in images:
+                raise ValueError(f"Provide an absolute SIF path in images[{name!r}]")
     _check_keys("images", images, tools, required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
             raise ValueError(f"images[{tool!r}] must be an absolute SIF path")
 
     task = CompositeTask(inputs=[
+        *extra_files,
         tumor.cram, tumor.crai, normal.cram, normal.crai,
         redux_reference.fasta, redux_reference.fai, redux_reference.sequence_dict,
         cobalt_reference.gc_profile, amber_loci,
@@ -329,7 +380,39 @@ def oncoanalyzer(
         tumor=tumor.sample_name, purple=fit.outputs, signatures=signatures,
         resources=resources["sigs"], image=images.get("sigs"),
     ))
+    report_inputs = dict(primary_tumor_location=primary_tumor_location)
+    viral_inputs = {}
+    if dna_reporting is not None:
+        genome = dict(fasta=redux_reference.fasta, fai=redux_reference.fai,
+                      sequence_dict=redux_reference.sequence_dict)
+        calls = task.task(virusbreakend(
+            tumor=tumor_bam, **genome, index=index, database=database,
+            resources=resources["virusbreakend"], image=images["virusbreakend"],
+        ))
+        viruses = task.task(virusinterpreter(
+            tumor=tumor.sample_name, summary=calls.outputs["summary"], purple=fit.outputs,
+            metrics=alignment_metrics["tumor_bamtools"], taxonomy=files["taxonomy"],
+            reporting=files["reporting"], blacklist=files["blacklist"],
+            resources=resources["virusinterpreter"], image=images["virusinterpreter"],
+        ))
+        genotypes = task.task(peach(
+            normal=normal.sample_name, germline_vcf=fit.outputs["germline_vcf"],
+            haplotypes=files["haplotypes"], functions=files["functions"], drugs=files["drugs"],
+            resources=resources["peach"], image=images["peach"],
+        ))
+        typing = task.task(lilac(
+            tumor=tumor_bam, normal=normal_bam, **genome, purple=fit.outputs, reference_files=hla,
+            resources=resources["lilac"], image=images["lilac"],
+        ))
+        for name, child in (("peach", genotypes), ("lilac", typing),
+                            ("virusbreakend", calls), ("virusinterpreter", viruses)):
+            for key, output in child.outputs.items():
+                task.retain(f"{name}_{key}", source=output)
+        viral_inputs = dict(virus_annotation=viruses.outputs["annotated"])
+        report_inputs.update(peach_genotypes=genotypes.outputs["best"], lilac=typing.outputs)
+
     prediction = task.task(cuppa(
+        **viral_inputs,
         tumor=tumor.sample_name, purple=fit.outputs, linx=interpretations["linx"],
         classifier=cuppa_classifier, resources=resources["cuppa"], image=images.get("cuppa"),
     ))
@@ -338,6 +421,7 @@ def oncoanalyzer(
             task.retain(f"{tool}_{key}", source=output)
 
     report = task.task(orange(
+        **report_inputs, **viral_inputs,
         tumor=tumor.sample_name,
         normal=normal.sample_name,
         chord_prediction=hrd.outputs["prediction"],

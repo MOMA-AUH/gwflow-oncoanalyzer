@@ -124,8 +124,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
+          repository: MOMA-AUH/gwflow-hmftools-peach
+          ref: 35d3ec1709394eb35701d2d7cfff4a2583425211
+          path: .ci/gwflow-hmftools-peach
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
+          repository: MOMA-AUH/gwflow-hmftools-lilac
+          ref: 04f5514b2c241aa84067fbf741b3f6365fb9aff4
+          path: .ci/gwflow-hmftools-lilac
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
+          repository: MOMA-AUH/gwflow-hmftools-virusbreakend
+          ref: f47066909f68d8d02030d231bd41dd9e40073b87
+          path: .ci/gwflow-hmftools-virusbreakend
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
+          repository: MOMA-AUH/gwflow-hmftools-virusinterpreter
+          ref: 99f72d27e084a746bd6d99d8be1dee008c8bcd2b
+          path: .ci/gwflow-hmftools-virusinterpreter
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.reuse.outputs.run_id == ''
+        with:
           repository: MOMA-AUH/gwflow-hmftools-cuppa
-          ref: 50c019262dea477b34aafb045a32e4b72e1456c1
+          ref: 7b9b977e63bc89a45619cddc0217177428b7508c
           path: .ci/gwflow-hmftools-cuppa
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -139,7 +167,7 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-orange
-          ref: 9cf85b408cdc2d3261be42eda7f431e558ed85d1
+          ref: d1edce2f4b71d1c415c3551f33ccbf36decdaa93
           path: .ci/gwflow-hmftools-orange
           persist-credentials: false
       - name: Build pinned dependencies and verify tool images

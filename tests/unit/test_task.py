@@ -318,6 +318,33 @@ class CompositeTests(unittest.TestCase):
             self.assertEqual(args["resources"], RESOURCES[role + "_bamtools"])
             self.assertEqual(args["image"], IMAGES["bamtools"])
 
+    def test_extended_reporting(self):
+        from gwflow_oncoanalyzer import DnaReportingReference
+        from gwflow_hmftools_cuppa import cuppa
+        tools = ("peach", "lilac", "virusbreakend", "virusinterpreter")
+        with tempfile.TemporaryDirectory() as root:
+            for name in ("hash.k2d", "opts.k2d", "taxo.k2d", "seqid2taxid.map", "taxid10239.nbr",
+                         "taxonomy/nodes.dmp", "library/viral/library.fna"):
+                path = Path(root) / "virusbreakend" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            changes = dict(dna_reporting=DnaReportingReference(root, "index"),
+                           primary_tumor_location="cancer", resources=RESOURCES | dict.fromkeys(tools, BUDGET),
+                           images=IMAGES | {t: f"/{t}.sif" for t in tools})
+            with patch("gwflow_oncoanalyzer.task.cuppa", wraps=cuppa) as predict, patch(
+                    "gwflow_oncoanalyzer.task.orange", wraps=gwflow_hmftools_orange.orange) as report:
+                pair = build(**changes)
+            args = report.call_args.kwargs
+            self.assertIs(args["virus_annotation"], predict.call_args.kwargs["virus_annotation"])
+            self.assertEqual(args["virus_annotation"].task_name, "virusinterpreter")
+            self.assertEqual(args["peach_genotypes"].name, "best")
+            self.assertEqual(args["lilac"]["qc"].task_name, "lilac")
+            self.assertEqual(args["primary_tumor_location"], "cancer")
+            self.assertIn("virusbreakend_summary", pair.retained)
+            self.assertIn(Path(root) / "virusbreakend/hash.k2d", pair.inputs)
+            with self.assertRaisesRegex(ValueError, "peach"):
+                build(**(changes | {"images": IMAGES}))
+
     def test_quality_report_consumes_paired_task_outputs(self):
         with patch("gwflow_oncoanalyzer.task.qsee", wraps=gwflow_hmftools_qsee.qsee) as quality:
             build()
