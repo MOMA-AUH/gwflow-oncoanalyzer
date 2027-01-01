@@ -179,9 +179,6 @@ def oncoanalyzer(
     tools = ("redux", "cobalt", "amber", "purple", "sage", "pave", "esvee", "linx", "bamtools", "qsee", "chord", "sigs", "cuppa", "orange")
     if dna_reporting is not None:
         tools += _DNA_TOOLS
-        for name in _DNA_TOOLS:
-            if name not in images:
-                raise ValueError(f"Provide an absolute SIF path in images[{name!r}]")
     _check_keys("images", images, tools, required=False)
     for tool, path in images.items():
         if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
@@ -387,22 +384,22 @@ def oncoanalyzer(
                       sequence_dict=redux_reference.sequence_dict)
         calls = task.task(virusbreakend(
             tumor=tumor_bam, **genome, index=index, database=database,
-            resources=resources["virusbreakend"], image=images["virusbreakend"],
+            resources=resources["virusbreakend"], image=images.get("virusbreakend"),
         ))
         viruses = task.task(virusinterpreter(
             tumor=tumor.sample_name, summary=calls.outputs["summary"], purple=fit.outputs,
             metrics=alignment_metrics["tumor_bamtools"], taxonomy=files["taxonomy"],
             reporting=files["reporting"], blacklist=files["blacklist"],
-            resources=resources["virusinterpreter"], image=images["virusinterpreter"],
+            resources=resources["virusinterpreter"], image=images.get("virusinterpreter"),
         ))
         genotypes = task.task(peach(
             normal=normal.sample_name, germline_vcf=fit.outputs["germline_vcf"],
             haplotypes=files["haplotypes"], functions=files["functions"], drugs=files["drugs"],
-            resources=resources["peach"], image=images["peach"],
+            resources=resources["peach"], image=images.get("peach"),
         ))
         typing = task.task(lilac(
             tumor=tumor_bam, normal=normal_bam, **genome, purple=fit.outputs, reference_files=hla,
-            resources=resources["lilac"], image=images["lilac"],
+            resources=resources["lilac"], image=images.get("lilac"),
         ))
         for name, child in (("peach", genotypes), ("lilac", typing),
                             ("virusbreakend", calls), ("virusinterpreter", viruses)):

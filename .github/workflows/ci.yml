@@ -125,28 +125,28 @@ jobs:
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-peach
-          ref: 35d3ec1709394eb35701d2d7cfff4a2583425211
+          ref: f924aaac4d6b509d49b82985b4f56300b0a5dc6d
           path: .ci/gwflow-hmftools-peach
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-lilac
-          ref: 04f5514b2c241aa84067fbf741b3f6365fb9aff4
+          ref: 0333a507eeba49575a2bb374886424b107e1e3ea
           path: .ci/gwflow-hmftools-lilac
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-virusbreakend
-          ref: f47066909f68d8d02030d231bd41dd9e40073b87
+          ref: feca7e6132b39a464e947d8522cb860fef6af2ee
           path: .ci/gwflow-hmftools-virusbreakend
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.reuse.outputs.run_id == ''
         with:
           repository: MOMA-AUH/gwflow-hmftools-virusinterpreter
-          ref: 99f72d27e084a746bd6d99d8be1dee008c8bcd2b
+          ref: b9ae1ca5a4b635e77c0d288478c16d4024ce2010
           path: .ci/gwflow-hmftools-virusinterpreter
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

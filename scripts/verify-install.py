@@ -27,6 +27,10 @@ for name in ("gwflow-genomics", "gwflow-hmftools-redux", "gwflow-hmftools-cobalt
     path, = Path(sys.prefix, "conda-meta").glob(f"{name}-*.json")
     dependency = json.loads(path.read_text())
     expected = {
+        "gwflow-hmftools-lilac": "0.1.1",
+        "gwflow-hmftools-peach": "0.1.1",
+        "gwflow-hmftools-virusinterpreter": "0.1.1",
+        "gwflow-hmftools-virusbreakend": "0.1.1",
         "gwflow-hmftools-redux": "0.1.1",
         "gwflow-hmftools-sage": "0.1.2",
         "gwflow-hmftools-pave": "0.1.1",

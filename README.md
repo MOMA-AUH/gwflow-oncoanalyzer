@@ -39,7 +39,7 @@ Omit them to keep the previous task graph. Provide the unpacked HMF 38
 v3.0.1--3 misc directory and the GRIDSS 2.13.2 reference index matching
 the FASTA basename. The workflow tracks individual reference files.
 
-| Task | External runtime | Retained output keys |
+| Task | Default runtime | Retained output keys |
 |---|---|---|
 | peach | hmftools-peach 2.0.0 | peach_best, peach_all, peach_events, peach_gene_events, peach_qc |
 | lilac | hmftools-lilac 2.0 | lilac_alleles, lilac_qc |
@@ -52,7 +52,7 @@ BAMTOOLS summary, PURPLE purity and QC, and VIRUSBreakend summary.
 Its annotated TSV feeds both CUPPA and ORANGE. ORANGE also receives the
 PEACH best haplotypes, LILAC alleles and QC, and an optional primary tumor label.
 ORANGE 5.0.3 leaves the numeric DOID empty when using primary_tumor_location.
-The four new packages require explicit absolute image paths.
+The four new packages fetch digest-pinned public Apptainer images by default. Override individual images with absolute SIF paths in `images`.
 
 ## Upgrading to v0.11.1
 
@@ -531,16 +531,16 @@ execution and file handling on simulated data.
 ## Build and test a checkout
 
 The recipe pins gwflow-hmftools-purple `0.1.3=py_0`, LINX, ESVEE, and
-SAGE and ORANGE `0.1.2=py_0`, REDUX, QSEE, PAVE, and CUPPA `0.1.1=py_0`, and the remaining extensions
+SAGE and ORANGE `0.1.2=py_0`, REDUX, QSEE, PAVE, CUPPA, PEACH, LILAC, VIRUSBreakend, and VirusInterpreter `0.1.1=py_0`, and the remaining extensions
 at `0.1.0=py_0`. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
 | Dependency | Revision | Tool in the dependency's image |
 | --- | --- | --- |
-| [gwflow-hmftools-peach](https://github.com/MOMA-AUH/gwflow-hmftools-peach/tree/35d3ec1709394eb35701d2d7cfff4a2583425211) | `35d3ec170939` | External SIF |
-| [gwflow-hmftools-lilac](https://github.com/MOMA-AUH/gwflow-hmftools-lilac/tree/04f5514b2c241aa84067fbf741b3f6365fb9aff4) | `04f5514b2c24` | External SIF |
-| [gwflow-hmftools-virusinterpreter](https://github.com/MOMA-AUH/gwflow-hmftools-virusinterpreter/tree/99f72d27e084a746bd6d99d8be1dee008c8bcd2b) | `99f72d27e084` | External SIF |
-| [gwflow-hmftools-virusbreakend](https://github.com/MOMA-AUH/gwflow-hmftools-virusbreakend/tree/f47066909f68d8d02030d231bd41dd9e40073b87) | `f47066909f68` | External SIF |
+| [gwflow-hmftools-peach](https://github.com/MOMA-AUH/gwflow-hmftools-peach/tree/f924aaac4d6b509d49b82985b4f56300b0a5dc6d) | `f924aaac4d6b` | `hmftools-peach=2.0.0=hdfd78af_1` |
+| [gwflow-hmftools-lilac](https://github.com/MOMA-AUH/gwflow-hmftools-lilac/tree/0333a507eeba49575a2bb374886424b107e1e3ea) | `0333a507eeba` | `hmftools-lilac=2.0=hdfd78af_0` |
+| [gwflow-hmftools-virusinterpreter](https://github.com/MOMA-AUH/gwflow-hmftools-virusinterpreter/tree/b9ae1ca5a4b635e77c0d288478c16d4024ce2010) | `b9ae1ca5a4b6` | `hmftools-virus-interpreter=1.7.2=hdfd78af_0` |
+| [gwflow-hmftools-virusbreakend](https://github.com/MOMA-AUH/gwflow-hmftools-virusbreakend/tree/feca7e6132b39a464e947d8522cb860fef6af2ee) | `feca7e6132b3` | `nf-core/gridss:2.13.2--1` |
 | [gwflow-genomics](https://github.com/MOMA-AUH/gwflow-genomics/tree/93ab96f2ad51f0f3775777e267810c114d98511f) | `93ab96f2ad51` | None |
 | [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/198b2c8f568bbbd8f2ccf81fd9abe25b2d18eb92) | `198b2c8f568b` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |

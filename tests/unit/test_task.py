@@ -342,8 +342,12 @@ class CompositeTests(unittest.TestCase):
             self.assertEqual(args["primary_tumor_location"], "cancer")
             self.assertIn("virusbreakend_summary", pair.retained)
             self.assertIn(Path(root) / "virusbreakend/hash.k2d", pair.inputs)
-            with self.assertRaisesRegex(ValueError, "peach"):
+            with ExitStack() as stack:
+                defaults = [stack.enter_context(patch(f"gwflow_hmftools_{t}.task.resolve_image",
+                                                      return_value=Path(f"/{t}.sif"))) for t in tools]
                 build(**(changes | {"images": IMAGES}))
+                for resolve in defaults:
+                    resolve.assert_called_once_with(None)
 
     def test_quality_report_consumes_paired_task_outputs(self):
         with patch("gwflow_oncoanalyzer.task.qsee", wraps=gwflow_hmftools_qsee.qsee) as quality:
