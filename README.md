@@ -31,6 +31,29 @@ PURPLE + LINX (somatic, germline, plots) + QSEE + CHORD + SIGS + CUPPA → ORANG
 For versions published before the December 2026 renumbering, see the
 [release migration table](docs/pre-1.0-migration.md).
 
+## Extended DNA reporting in v0.12.0
+
+For a paired GRCh38 run, add the arguments in
+[example/dna_reporting.py](example/dna_reporting.py) to the existing call.
+Omit them to keep the previous task graph. Provide the unpacked HMF 38
+v3.0.1--3 misc directory and the GRIDSS 2.13.2 reference index matching
+the FASTA basename. The workflow tracks individual reference files.
+
+| Task | Default runtime | Retained output keys |
+|---|---|---|
+| peach | hmftools-peach 2.0.0 | peach_best, peach_all, peach_events, peach_gene_events, peach_qc |
+| lilac | hmftools-lilac 2.0 | lilac_alleles, lilac_qc |
+| virusbreakend | nf-core/gridss 2.13.2--1 | virusbreakend_vcf, virusbreakend_summary |
+| virusinterpreter | hmftools-virus-interpreter 1.7.2 | virusinterpreter_annotated |
+
+PEACH reads the normal genotype from the tumor-named PURPLE germline VCF.
+LILAC uses both DNA BAMs without RNA. VirusInterpreter uses the tumor
+BAMTOOLS summary, PURPLE purity and QC, and VIRUSBreakend summary.
+Its annotated TSV feeds both CUPPA and ORANGE. ORANGE also receives the
+PEACH best haplotypes, LILAC alleles and QC, and an optional primary tumor label.
+ORANGE 5.0.3 leaves the numeric DOID empty when using primary_tumor_location.
+The four new packages fetch digest-pinned public Apptainer images by default. Override individual images with absolute SIF paths in `images`.
+
 ## Upgrading to v0.11.1
 
 Both SAGE calls can use the GRCh38 HMF 3.0.1--3 bundle without borrowing
@@ -508,12 +531,16 @@ execution and file handling on simulated data.
 ## Build and test a checkout
 
 The recipe pins gwflow-hmftools-purple `0.1.3=py_0`, LINX, ESVEE, and
-SAGE `0.1.2=py_0`, REDUX, QSEE, PAVE, and ORANGE `0.1.1=py_0`, and the remaining extensions
+SAGE and ORANGE `0.1.2=py_0`, REDUX, QSEE, PAVE, CUPPA, PEACH, LILAC, VIRUSBreakend, and VirusInterpreter `0.1.1=py_0`, and the remaining extensions
 at `0.1.0=py_0`. CI builds the
 following source revisions locally. Release testing uses the published builds.
 
-| Dependency | Commit | Tool in the dependency's image |
+| Dependency | Revision | Tool in the dependency's image |
 | --- | --- | --- |
+| [gwflow-hmftools-peach](https://github.com/MOMA-AUH/gwflow-hmftools-peach/tree/f924aaac4d6b509d49b82985b4f56300b0a5dc6d) | `f924aaac4d6b` | `hmftools-peach=2.0.0=hdfd78af_1` |
+| [gwflow-hmftools-lilac](https://github.com/MOMA-AUH/gwflow-hmftools-lilac/tree/0333a507eeba49575a2bb374886424b107e1e3ea) | `0333a507eeba` | `hmftools-lilac=2.0=hdfd78af_0` |
+| [gwflow-hmftools-virusinterpreter](https://github.com/MOMA-AUH/gwflow-hmftools-virusinterpreter/tree/b9ae1ca5a4b635e77c0d288478c16d4024ce2010) | `b9ae1ca5a4b6` | `hmftools-virus-interpreter=1.7.2=hdfd78af_0` |
+| [gwflow-hmftools-virusbreakend](https://github.com/MOMA-AUH/gwflow-hmftools-virusbreakend/tree/feca7e6132b39a464e947d8522cb860fef6af2ee) | `feca7e6132b3` | `nf-core/gridss:2.13.2--1` |
 | [gwflow-genomics](https://github.com/MOMA-AUH/gwflow-genomics/tree/93ab96f2ad51f0f3775777e267810c114d98511f) | `93ab96f2ad51` | None |
 | [gwflow-hmftools-redux](https://github.com/MOMA-AUH/gwflow-hmftools-redux/tree/198b2c8f568bbbd8f2ccf81fd9abe25b2d18eb92) | `198b2c8f568b` | `hmftools-redux=2.0.7=hdfd78af_1` |
 | [gwflow-hmftools-cobalt](https://github.com/MOMA-AUH/gwflow-hmftools-cobalt/tree/2b04f4eadc4428485e4710abb975f4a8adc4645a) | `2b04f4eadc44` | `hmftools-cobalt=3.0=hdfd78af_1` |
@@ -525,9 +552,9 @@ following source revisions locally. Release testing uses the published builds.
 | [gwflow-hmftools-linx](https://github.com/MOMA-AUH/gwflow-hmftools-linx/tree/d6684d09a62116d6867be6038d9cb09996a71415) | `d6684d09a621` | `hmftools-linx=2.3.1=hdfd78af_1` |
 | [gwflow-hmftools-chord](https://github.com/MOMA-AUH/gwflow-hmftools-chord/tree/0592fbba9f4363db0b7c82882dd46d14d4d1e939) | `0592fbba9f43` | `hmftools-chord=2.1.2=hdfd78af_1` |
 | [gwflow-hmftools-sigs](https://github.com/MOMA-AUH/gwflow-hmftools-sigs/tree/5787c3555f270161d95aba48621a0d8de0df74ed) | `5787c3555f27` | `hmftools-sigs=1.2.1=hdfd78af_2` |
-| [gwflow-hmftools-cuppa](https://github.com/MOMA-AUH/gwflow-hmftools-cuppa/tree/50c019262dea477b34aafb045a32e4b72e1456c1) | `50c019262dea` | `hmftools-cuppa=2.5.1=py311r42hdfd78af_1` |
+| [gwflow-hmftools-cuppa](https://github.com/MOMA-AUH/gwflow-hmftools-cuppa/tree/7b9b977e63bc89a45619cddc0217177428b7508c) | `7b9b977e63bc` | `hmftools-cuppa=2.5.1=py311r42hdfd78af_1` |
 | [gwflow-hmftools-qsee](https://github.com/MOMA-AUH/gwflow-hmftools-qsee/tree/2c73ecdef33d9081e9a3d6af7bf58ebe932f20d9) | `2c73ecdef33d` | `hmftools-qsee=1.0=hdfd78af_0` |
-| [gwflow-hmftools-orange](https://github.com/MOMA-AUH/gwflow-hmftools-orange/tree/9cf85b408cdc2d3261be42eda7f431e558ed85d1) | `9cf85b408cdc` | `hmftools-orange=5.0.3=hdfd78af_0` |
+| [gwflow-hmftools-orange](https://github.com/MOMA-AUH/gwflow-hmftools-orange/tree/d1edce2f4b71d1c415c3551f33ccbf36decdaa93) | `d1edce2f4b71` | `hmftools-orange=5.0.3=hdfd78af_0` |
 | [gwflow-hmftools-purple](https://github.com/MOMA-AUH/gwflow-hmftools-purple/tree/620017313bee9d3e3ccec1bb6136f142f7dcc69f) | `620017313bee` | `hmftools-purple=4.4=hdfd78af_1` |
 
 With those sibling checkouts in the parent directory, use Conda with

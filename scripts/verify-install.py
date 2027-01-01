@@ -19,16 +19,23 @@ digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
 for name in ("gwflow-genomics", "gwflow-hmftools-redux", "gwflow-hmftools-cobalt", "gwflow-hmftools-amber",
              "gwflow-hmftools-chord",
              "gwflow-hmftools-sigs",
+             "gwflow-hmftools-peach", "gwflow-hmftools-lilac",
+             "gwflow-hmftools-virusbreakend", "gwflow-hmftools-virusinterpreter",
              "gwflow-hmftools-cuppa",
              "gwflow-hmftools-bamtools", "gwflow-hmftools-orange", "gwflow-hmftools-qsee",
              "gwflow-hmftools-sage", "gwflow-hmftools-pave", "gwflow-hmftools-esvee", "gwflow-hmftools-linx", "gwflow-hmftools-purple"):
     path, = Path(sys.prefix, "conda-meta").glob(f"{name}-*.json")
     dependency = json.loads(path.read_text())
     expected = {
+        "gwflow-hmftools-lilac": "0.1.1",
+        "gwflow-hmftools-peach": "0.1.1",
+        "gwflow-hmftools-virusinterpreter": "0.1.1",
+        "gwflow-hmftools-virusbreakend": "0.1.1",
         "gwflow-hmftools-redux": "0.1.1",
         "gwflow-hmftools-sage": "0.1.2",
         "gwflow-hmftools-pave": "0.1.1",
-        "gwflow-hmftools-orange": "0.1.1",
+        "gwflow-hmftools-orange": "0.1.2",
+        "gwflow-hmftools-cuppa": "0.1.1",
         "gwflow-hmftools-qsee": "0.1.1",
         "gwflow-hmftools-purple": "0.1.3",
         "gwflow-hmftools-linx": "0.1.2",

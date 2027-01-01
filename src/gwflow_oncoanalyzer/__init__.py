@@ -7,7 +7,7 @@ from gwflow_hmftools_pave import PaveAnnotations
 from gwflow_hmftools_purple import PurpleReference
 from gwflow_hmftools_redux import ReduxReference
 
-from .task import LinxAnnotations, SagePanel, oncoanalyzer
+from .task import DnaReportingReference, LinxAnnotations, SagePanel, oncoanalyzer
 
-__all__ = ["CramSample", "ReduxReference", "CobaltReference", "PurpleReference", "SagePanel", "LinxAnnotations",
+__all__ = ["DnaReportingReference", "CramSample", "ReduxReference", "CobaltReference", "PurpleReference", "SagePanel", "LinxAnnotations",
            "PaveAnnotations", "EsveeAnnotations", "oncoanalyzer"]
